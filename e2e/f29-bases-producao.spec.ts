@@ -325,6 +325,9 @@ test.describe('F29 · base reutilizável → proposta → post → destinos',()=
     await expect(page.getByText('1 sequências têm imagens pendentes.',{exact:false})).toBeVisible();
     const before=await sql<{position:number;rendered_url:string|null;visual_status:string}>(`select position,rendered_url,visual_status from post_units where post_id='${pid}' order by position`);
     expect(before.map(u=>u.visual_status)).toEqual(['ready','failed','ready']);
+    // A primeira produção grava a composição do conjunto: as páginas refeitas depois saem iguais.
+    const [direction]=await sql<{style:string|null;theme:string|null}>(`select visual_direction->>'style' style,visual_direction->>'theme' theme from user_posts where id='${pid}'`);
+    expect(['editorial','centro','margem']).toContain(direction.style);expect(['claro','escuro']).toContain(direction.theme);
     await sql(`update post_units set body='Uma aplicação curta e concreta.' where post_id='${pid}' and position=2`);
     await page.getByRole('button',{name:'Retomar produção pendente'}).click();
     await expect.poll(async()=>(await sql<{n:number}>(`select count(*)::int n from post_units where post_id='${pid}' and visual_status<>'ready'`))[0].n,{timeout:120000}).toBe(0);
