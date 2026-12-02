@@ -14,6 +14,7 @@ import { composeM01, pickM01BgUrl, type ComposedSlide } from './composeM01';
 import { analyzeTextZone, clearZoneCache } from './imageZone';
 import { composeM02 } from './composeM02';
 import { composeM03 } from './composeM03';
+import { arrangementFor, varyRecipe, type Arrangement } from './vary';
 import { ensureM01Asset, clearM01AssetCache } from './marcosImage';
 import { generateMarcosPhoto, TEXT_SPACE_TO_PLACE } from './marcosPhoto';
 import { imageDims, listMarcosPhotos } from './assetLib';
@@ -184,8 +185,15 @@ export async function generateHiveImage(params: {
     if ((isD || isE) && !bgUrl) throw new Error('Não foi possível preparar o fundo deste modelo. Tente gerar outra imagem ou escolha um formato sem fundo.');
     (decision as Record<string, unknown>).image_ref = bgUrl ?? null;
     const layout = bgUrl ? await analyzeTextZone(bgUrl) : null;
+    // A receita é ponto de partida: cada peça ganha a sua variação. Refazer a mesma peça no mesmo
+    // modelo mantém o desenho (inclusive o das peças anteriores à variação); a forma travada não varia.
+    const before = params.previousDecision as { variant?: string; arrangement?: Arrangement | null } | null | undefined;
+    const arrangement = (decision as { lock_reason?: string }).lock_reason ? null
+      : before?.variant === recipe.id ? before.arrangement ?? null
+      : arrangementFor(recipe, params.postId);
+    (decision as Record<string, unknown>).arrangement = arrangement;
     slide = composeM01({
-      recipe, colors: design.colors, spiralUrl: design.spiralUrl, assets,
+      recipe: arrangement ? varyRecipe(recipe, arrangement) : recipe, colors: design.colors, spiralUrl: design.spiralUrl, assets,
       text, highlight, canvas, layout,
     });
   }

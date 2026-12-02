@@ -325,6 +325,9 @@ test.describe('F29 · base reutilizável → proposta → post → destinos',()=
     await expect(page.getByText('1 sequências têm imagens pendentes.',{exact:false})).toBeVisible();
     const before=await sql<{position:number;rendered_url:string|null;visual_status:string}>(`select position,rendered_url,visual_status from post_units where post_id='${pid}' order by position`);
     expect(before.map(u=>u.visual_status)).toEqual(['ready','failed','ready']);
+    // A primeira produção grava a composição do conjunto: as páginas refeitas depois saem iguais.
+    const [direction]=await sql<{style:string|null;theme:string|null}>(`select visual_direction->>'style' style,visual_direction->>'theme' theme from user_posts where id='${pid}'`);
+    expect(['editorial','centro','margem']).toContain(direction.style);expect(['claro','escuro']).toContain(direction.theme);
     await sql(`update post_units set body='Uma aplicação curta e concreta.' where post_id='${pid}' and position=2`);
     await page.getByRole('button',{name:'Retomar produção pendente'}).click();
     await expect.poll(async()=>(await sql<{n:number}>(`select count(*)::int n from post_units where post_id='${pid}' and visual_status<>'ready'`))[0].n,{timeout:120000}).toBe(0);
@@ -354,6 +357,9 @@ test.describe('F29 · base reutilizável → proposta → post → destinos',()=
     const [plan]=await sql<{id:string}>(`select id from content_piece_plans where cycle_id='${f.cycle}'`);
     const r=await client.rpc<{claim:string;piece:{id:string}}>('reserve_production_piece',{p_plan:plan.id});const pid=r.data.piece.id;
     expect((await client.rpc('save_production_progress',{p_plan:plan.id,p_claim:r.data.claim,p_done:true,p_patch:{caption:'Legenda preservada.'},p_units:[{layout:'cover',title:'Capa para revisão',body:''},{layout:'text',title:'Título inicial',body:'Uma leitura breve.'},{layout:'closing',title:'O que você observa?',body:'Pergunta para continuar.'}]})).status).toBe(200);
+    // Este caso seleciona a linha fina do topo, que só a composição editorial tem: fixa a composição
+    // antes da primeira produção (sem isso ela é sorteada pela peça).
+    await sql(`update user_posts set visual_direction='{"style":"editorial"}'::jsonb where id='${pid}'`);
     await page.goto(`/producao?campaign=${f.camp.id}&cycle=${f.cycle}`);
     await expect(page.getByTestId('unit-status')).toHaveText('Pronta para revisar',{timeout:120000});
     const before=await sql<PostUnit>(`select * from post_units where post_id='${pid}' order by position`);

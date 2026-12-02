@@ -15,6 +15,8 @@ export interface SequenceDirection {
   numbering: boolean;                // número da página (elemento dependente da posição)
   signature?: string | null;         // assinatura do autor/marca
   cover_variant?: string | null;     // template da capa (imagem única)
+  // Composição das páginas internas. Ausente = 'editorial' (o desenho de antes da variação).
+  style?: 'editorial' | 'centro' | 'margem';
 }
 export const DEFAULT_DIRECTION: SequenceDirection = { theme: 'claro', numbering: true, signature: null, cover_variant: null };
 
@@ -39,14 +41,20 @@ export function composeSequencePage(input: {
   const cover = input.layout === 'cover';
   const tall = H / W > 1.5;                     // Stories (9:16): texto maior e área mais alta
 
+  // Capa e encerramento são sempre centrados; a composição escolhida vale para as páginas internas.
+  const style = closing || cover ? 'editorial' : input.direction.style ?? 'editorial';
+
   if (input.direction.numbering && !cover) {
-    objects.push({ type: 'Textbox', version: '6.0.0', text: String(input.position).padStart(2, '0'), left: marginX, top: Math.round(H * 0.07), width: 200,
-      fontSize: Math.round(W * 0.03), fontFamily: BODY_FONT, fontWeight: '600', fill: accent, charSpacing: 120, name: 'page-number', selectable: false });
-    objects.push({ type: 'Rect', version: '6.0.0', left: marginX, top: Math.round(H * 0.07 + W * 0.045), width: Math.round(W * 0.06), height: 3, fill: accent, name: 'page-rule', selectable: false });
+    const numberAt = style === 'centro' ? Math.round(W / 2 - 100) : marginX;
+    // 'margem': o número desce para a linha da seta e a barra lateral assume o topo.
+    const numberTop = Math.round(H * (style === 'margem' ? 0.895 : 0.07));
+    objects.push({ type: 'Textbox', version: '6.0.0', text: String(input.position).padStart(2, '0'), left: numberAt, top: numberTop, width: 200,
+      fontSize: Math.round(W * 0.03), fontFamily: BODY_FONT, fontWeight: '600', fill: accent, charSpacing: 120, textAlign: style === 'centro' ? 'center' : 'left', name: 'page-number', selectable: false });
+    if (style !== 'margem') objects.push({ type: 'Rect', version: '6.0.0', left: style === 'centro' ? Math.round(W / 2 - W * 0.03) : marginX, top: Math.round(H * 0.07 + W * 0.045), width: Math.round(W * 0.06), height: 3, fill: accent, name: 'page-rule', selectable: false });
   }
 
   const title = input.title.trim(), body = input.body.trim();
-  const centered = closing || cover;
+  const centered = closing || cover || style === 'centro';
   const tMax = cover ? 5 : 4, bMax = closing ? 6 : tall ? 7 : 9;
   const t = title ? layoutText(title, { textWidth: boxW, maxLines: tMax, maxFontSize: Math.round(W * (cover ? 0.1 : closing ? 0.08 : 0.075) * (tall ? 1.1 : 1)), minFontSize: Math.round(W * 0.045), fontFamily: TITLE_FONT, fontWeight: 'bold', balance: true, step: 2 }) : null;
   const b = body ? layoutText(body, { textWidth: boxW, maxLines: bMax, maxFontSize: Math.round(W * 0.046 * (tall ? 1.15 : 1)), minFontSize: Math.round(W * 0.032), fontFamily: BODY_FONT, fontWeight: '400', balance: false, step: 1 }) : null;
@@ -59,7 +67,8 @@ export function composeSequencePage(input: {
   if (tH + gap + bH > areaBottom - areaTop) throw new OverflowError(`A página ${input.position} tem texto demais para a área legível. Encurte ou divida a página.`);
   // Bloco centrado na área legível (páginas internas um pouco acima do centro, para o ritmo de leitura).
   const free = areaBottom - areaTop - (tH + gap + bH);
-  let y = Math.round(areaTop + free * (centered ? 0.5 : 0.4));
+  let y = Math.round(areaTop + free * (centered || style === 'margem' ? 0.5 : 0.4));
+  if (style === 'margem' && (t || b)) objects.push({ type: 'Rect', version: '6.0.0', left: marginX - Math.round(W * 0.035), top: y, width: 6, height: Math.round(tH + gap + bH), fill: accent, name: 'margin-bar', selectable: false });
   const align = centered ? 'center' : 'left';
   if (t) {
     objects.push({ type: 'Textbox', version: '6.0.0', text: t.lines.join('\n'), left: marginX, top: y, width: boxW, fontSize: t.fontSize, fontFamily: TITLE_FONT, fontWeight: 'bold',

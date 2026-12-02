@@ -14,6 +14,7 @@ import { edge, type HiveSeed } from '@/lib/edge';
 import { generateHiveImage } from '@/lib/hive/runVisual';
 import { loadHiveDesign } from '@/lib/hive/loadDesign';
 import { composeSequencePage, DEFAULT_DIRECTION, type SequenceDirection } from '@/lib/hive/composeSequence';
+import { sequenceVariation } from '@/lib/hive/vary';
 import { renderFabricToDataUrl } from '@/lib/templates/renderPost';
 import { uploadAssetImage } from '@/lib/storage';
 import { MEDIA_BUCKET, supabase } from '@/lib/supabase';
@@ -170,7 +171,14 @@ async function renderOne(post: UserPost, u: PostUnit, total: number, dir: Sequen
 // Produz SÓ o que falta (pendente, desatualizado ou com falha); páginas prontas não são refeitas.
 export async function renderPending(post0: UserPost, _units: PostUnit[], onProgress?: (done: number, total: number) => void, opts: { draftPreview?: boolean } = {}): Promise<{ units: PostUnit[]; failed: number }> {
   // Fonte de verdade = banco (a tela pode estar um passo atrás logo depois de aplicar uma proposta).
-  const [post, units] = await Promise.all([db.selectOne<UserPost>('user_posts', { id: `eq.${post0.id}` }).then((p) => p ?? post0), unitApi.list(post0.id)]);
+  const [stored, units] = await Promise.all([db.selectOne<UserPost>('user_posts', { id: `eq.${post0.id}` }).then((p) => p ?? post0), unitApi.list(post0.id)]);
+  let post = stored;
+  // Primeira produção: o conjunto ganha fundo e composição próprios, gravados na peça para as
+  // páginas refeitas depois saírem iguais. Peça que já tem página pronta mantém o desenho que tem.
+  if (!(post.visual_direction as Partial<SequenceDirection> | null)?.style && units.every((u) => !u.rendered_url)) {
+    const visual_direction = { ...DEFAULT_DIRECTION, ...sequenceVariation(post.id), ...((post.visual_direction ?? {}) as Partial<SequenceDirection>) };
+    post = (await db.update<UserPost>('user_posts', { id: `eq.${post.id}` }, { visual_direction }).catch(() => []))[0] ?? post;
+  }
   const preview = opts.draftPreview && post.metadata?.production_flow === 'base_v2' && post.status === 'pending_approval' && post.script_status === 'draft';
   if (post.script_status !== 'approved' && !preview) throw new Error('Aprove o roteiro antes de produzir as páginas.');
   const dir = directionOf(post);

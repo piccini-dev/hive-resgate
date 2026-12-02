@@ -5,6 +5,8 @@ import {pageElements,revisePagePart} from '../src/lib/sequence/pageRevision';
 import {partFields,readRevision,revisionText} from '../src/lib/sequence/assistedRevision';
 import {photoUsage,requireNewImage,generationUnavailable,leastUsedPhoto} from '../src/lib/hive/imagePolicy';
 import {composeM01,type M01Recipe} from '../src/lib/hive/composeM01';
+import {arrangementFor,varyRecipe,sequenceVariation} from '../src/lib/hive/vary';
+import {composeSequencePage,DEFAULT_DIRECTION} from '../src/lib/hive/composeSequence';
 type Diagram={objects:DiagramNode[]};
 
 test('revisão assistida preserva o escopo e recusa resposta incompleta, duplicada ou com elemento protegido',()=>{
@@ -138,4 +140,57 @@ test('seleção de texto dentro de grupo preserva os vizinhos e não inclui assi
   expect(result.objects[0].objects![0].text).toBe('Novo');expect(result.objects[0].objects![1]).toEqual(before.objects[0].objects![1]);
   expect(result.objects.slice(1)).toEqual(before.objects.slice(1));
   expect(pageElements(source,'M03-B').filter(e=>e.diagram).map(e=>e.path)).toEqual([[0],[0,0],[0,1]]);
+});
+const textRecipe=(id:string,extra:M01Recipe['layer_stack']=[]):M01Recipe=>({id,manifestacao_id:'M01',nome:id,limites:{destaque_permitido:true},layer_stack:[
+  {role:'background',source:{token:'creme'},geometry:null},
+  {role:'headline',source:{token_color:'azul_mp'},geometry:{w:64,cx:50,cy:43,align:'center'}},
+  {role:'structural_graphic',source:{kind:'linha',token_color:'laranja'},geometry:{w:6,cx:50,cy:64}},
+  {role:'bee_spiral_official',source:{asset:'espiral_oficial'},geometry:{w:10,cx:50,cy:80}},...extra]});
+test('a receita é ponto de partida: cada peça ganha a sua variação, estável ao refazer',()=>{
+  const recipe=textRecipe('M01-B'),keys=Array.from({length:40},(_,i)=>'peca-'+i);
+  expect(arrangementFor(recipe,'peca-1')).toEqual(arrangementFor(recipe,'peca-1'));
+  const seen=new Set(keys.map(k=>JSON.stringify(arrangementFor(recipe,k))));
+  expect(seen.size).toBeGreaterThan(6);
+  // Com foto ou textura a imagem decide onde o texto vai; diagramas têm geometria própria.
+  expect(arrangementFor({...recipe,layer_stack:[...recipe.layer_stack,{role:'photo'}]},'peca-1')).toBeNull();
+  expect(arrangementFor({...recipe,layer_stack:[...recipe.layer_stack,{role:'texture'}]},'peca-1')).toBeNull();
+  expect(arrangementFor({...recipe,id:'M03-A',manifestacao_id:'M03'},'peca-1')).toBeNull();
+  // Moldura e assinatura ficam no eixo central: o texto não sai dele nem sobe até o marcador.
+  const framed=textRecipe('M01-C',[{role:'author_signature',source:{token_color:'neutro_texto'},geometry:{w:40,cx:50,cy:78}}]);
+  for(const k of keys){const a=arrangementFor(framed,k)!;expect(a.anchor).toBe('receita');expect(a.height).not.toBe('alto');}
+});
+test('variação troca paleta, alinhamento e altura sem tocar na receita nem na cor de destaque',()=>{
+  const recipe=textRecipe('M01-B'),frozen=JSON.stringify(recipe);
+  const varied=varyRecipe(recipe,{scheme:'invertido',anchor:'esquerda',height:'baixo'});
+  expect(JSON.stringify(recipe)).toBe(frozen);
+  const layer=(role:string)=>varied.layer_stack.find(l=>l.role===role)!;
+  expect(layer('background').source).toEqual({token:'azul_mp'});
+  expect(layer('headline').source).toEqual({token_color:'creme'});
+  expect(layer('headline').geometry).toMatchObject({align:'left',x:9,w:72,cy:50});
+  expect(layer('structural_graphic').source).toMatchObject({token_color:'laranja'});
+  expect(layer('structural_graphic').geometry).toMatchObject({cx:12});
+  expect(layer('bee_spiral_official').geometry).toMatchObject({cx:14,cy:80});
+  expect(varyRecipe(recipe,{scheme:'original',anchor:'receita',height:'meio'})).toEqual(recipe);
+  const colors={creme:'#EFE8DB',azul_mp:'#1C2E4A',laranja:'#E08A3C'};
+  const slide=composeM01({recipe:varied,colors,spiralUrl:'/bee-spiral.png',text:'O sintoma é informação.',canvas:{w:1080,h:1350}});
+  const headline=slide.objects.find(o=>(o as {name?:string}).name==='headline') as {left:number;textAlign:string;fill:string};
+  expect(slide.background).toBe('#1C2E4A');
+  expect(headline).toMatchObject({left:97,textAlign:'left',fill:'#EFE8DB'});
+});
+test('página de sequência: sem estilo mantém o desenho anterior; as composições não tiram espaço do texto',()=>{
+  const colors={creme:'#EFE8DB',azul_mp:'#1C2E4A',laranja:'#E08A3C',neutro_texto:'#6B7280'};
+  const page=(style?:'editorial'|'centro'|'margem',layout:'text'|'closing'='text')=>composeSequencePage({layout,title:'O sintoma não é o problema',body:'Uma pergunta para observar o sistema.',position:3,total:6,direction:{...DEFAULT_DIRECTION,...(style?{style}:{})},colors,spiralUrl:'/bee-spiral.png'});
+  const named=(slide:ReturnType<typeof page>,name:string)=>slide.objects.find(o=>(o as {name?:string}).name===name) as {left:number;top:number;width:number;textAlign?:string}|undefined;
+  expect(page()).toEqual(page('editorial'));
+  expect(named(page(),'margin-bar')).toBeUndefined();
+  expect(named(page(),'unit-title')).toMatchObject({left:108,width:864,textAlign:'left'});
+  const margin=page('margem');
+  expect(named(margin,'margin-bar')).toMatchObject({left:70,width:6});
+  expect(named(margin,'unit-title')).toMatchObject({left:108,width:864,textAlign:'left'});
+  expect(named(margin,'page-rule')).toBeUndefined();
+  expect(named(page('centro'),'unit-title')).toMatchObject({left:108,width:864,textAlign:'center'});
+  // Encerramento é sempre centrado, qualquer que seja a composição do conjunto.
+  expect(page('margem','closing')).toEqual(page('editorial','closing'));
+  expect(sequenceVariation('peca-1')).toEqual(sequenceVariation('peca-1'));
+  expect(new Set(Array.from({length:30},(_,i)=>JSON.stringify(sequenceVariation('peca-'+i)))).size).toBe(6);
 });
