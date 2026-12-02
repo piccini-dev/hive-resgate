@@ -4,6 +4,13 @@ export const photoUsage = (semantic?: Record<string, unknown> | null): PhotoUsag
   semantic?.usage_policy === 'reference_only' ? 'reference_only' : 'reusable';
 const identity = (url: string) => url.split(/[?#]/)[0];
 
+// Reuso da biblioteca: a foto menos usada nas peças recentes; empate mantém a ordem recebida.
+export function leastUsedPhoto<T extends { url: string }>(photos: readonly T[], recentUrls: readonly string[]): T | undefined {
+  const uses = new Map<string, number>();
+  for (const u of recentUrls) uses.set(identity(u), (uses.get(identity(u)) ?? 0) + 1);
+  return [...photos].sort((a, b) => (uses.get(identity(a.url)) ?? 0) - (uses.get(identity(b.url)) ?? 0))[0];
+}
+
 export function requireNewImage(url: string | null | undefined, previous?: string | null, references: string[] = []): string {
   if (!url) throw new Error('A Hive não conseguiu gerar uma nova imagem. A imagem atual permanece salva.');
   if ([previous, ...references].some(old => old && identity(old) === identity(url)))

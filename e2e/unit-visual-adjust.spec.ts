@@ -3,7 +3,7 @@ import {legacyDiagram} from './helpers/diagram-fixture';
 import {organizeLayerDiagram,type DiagramNode,nodeBox,updateConnections} from '../src/lib/hive/diagramConnections';
 import {pageElements,revisePagePart} from '../src/lib/sequence/pageRevision';
 import {partFields,readRevision,revisionText} from '../src/lib/sequence/assistedRevision';
-import {photoUsage,requireNewImage,generationUnavailable} from '../src/lib/hive/imagePolicy';
+import {photoUsage,requireNewImage,generationUnavailable,leastUsedPhoto} from '../src/lib/hive/imagePolicy';
 import {composeM01,type M01Recipe} from '../src/lib/hive/composeM01';
 type Diagram={objects:DiagramNode[]};
 
@@ -18,6 +18,14 @@ test('revisão assistida preserva o escopo e recusa resposta incompleta, duplica
   expect(()=>readRevision(`[[${id}]]\nAparente`,fields)).toThrow('incompleta');
   expect(()=>readRevision('Texto sem identificação',fields)).toThrow('completa');
   expect(()=>partFields(source,{...partRequest(),scope:'selected',selected:[[0]]})).toThrow('apenas');
+});
+
+test('reuso da biblioteca gira para a foto menos usada; empate fica com a sugerida',()=>{
+  const photos=[{url:'https://x/a.jpg'},{url:'https://x/b.jpg'},{url:'https://x/c.jpg'}];
+  expect(leastUsedPhoto(photos,[])?.url).toBe('https://x/a.jpg');
+  expect(leastUsedPhoto(photos,['https://x/a.jpg?v=2','https://x/b.jpg'])?.url).toBe('https://x/c.jpg');
+  expect(leastUsedPhoto(photos,['https://x/a.jpg','https://x/a.jpg','https://x/b.jpg','https://x/c.jpg'])?.url).toBe('https://x/b.jpg');
+  expect(leastUsedPhoto([],['https://x/a.jpg'])).toBeUndefined();
 });
 
 test('referência não é reutilização; trocar a imagem recusa URL antiga mesmo com outro cache-buster',()=>{

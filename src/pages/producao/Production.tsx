@@ -11,20 +11,20 @@ import { PlanStep } from '@/components/production/PlanStep';
 import { PautaStep } from '@/components/production/PautaStep';
 import { DevelopStep } from '@/components/production/DevelopStep';
 import { ProductionHub } from '@/components/production/ProductionHub';
-import { CampaignBasePicker } from '@/components/production/CampaignBasePicker';
 import { accountApi, campaignApi, cycleApi, ideaApi } from '@/lib/campaignApi';
 import { beeApi } from '@/lib/api';
 import { isAvulso } from '@/lib/campaign/avulso';
 import type { BeeEditorial, Campaign, CampaignCycle, CycleStatus, Idea, SocialAccount } from '@/types';
 import { LoadError } from '@/components/shared/LoadState';
 import { useAuthStore } from '@/store/authStore';
+import { todayISO } from '@/lib/schedule';
 
 const STEP_BY_STATUS: Record<CycleStatus, number> = {
   not_started: 2, planned: 3, pauta_ready: 3, pauta_approved: 4, developing: 4, producing: 5, ready: 5, done: 5,
 };
 const ADVANCED: CycleStatus[] = ['pauta_approved', 'developing', 'producing', 'ready', 'done'];
 
-export function recommendedCycle(cycles: CampaignCycle[], today = new Date().toISOString().slice(0, 10)): CampaignCycle | undefined {
+export function recommendedCycle(cycles: CampaignCycle[], today = todayISO()): CampaignCycle | undefined {
   const current = cycles.find((c) => c.start_date <= today && today <= c.end_date);
   if (current && !ADVANCED.includes(current.status)) return current;
   return cycles.find((c) => c.start_date > today && !ADVANCED.includes(c.status)) ?? current;
@@ -51,7 +51,7 @@ export function Production() {
   const archiveFlow = !solo && (campaign?.metadata?.content_source === 'archive' || params.get('flow') === 'acervo');
   const cycle = cycles.find((c) => c.id === cycleId);
   const rec = useMemo(() => recommendedCycle(cycles), [cycles]);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
 
   const loadBase = useCallback(() => {
     setLoadError(false);
@@ -161,10 +161,9 @@ export function Production() {
             <div className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground" data-testid="choose-work">
               {!campaign ? 'Escolha em qual campanha você quer trabalhar (ao lado). A Hive não abre uma campanha por conta própria quando há mais de uma.' : 'Escolha o ciclo para continuar.'}
             </div>
-          ) : archiveFlow && !ADVANCED.includes(cycle.status) ? (
-            <CampaignBasePicker key={cycle.id} campaign={campaign} cycle={cycle} accounts={accounts} onDone={replaceCycle}/>
           ) : archiveFlow ? (
-            <ProductionHub key={cycle.id} campaign={campaign} cycle={cycle} ideas={ideas} editorials={editorials} accounts={accounts} onCycleChange={replaceCycle}/>
+            // Estoque vivo: sem seletor de bases; a Hive escolhe os conteúdos-mãe e o material na proposta.
+            <ProductionHub key={cycle.id} stock campaign={campaign} cycle={cycle} ideas={ideas} editorials={editorials} accounts={accounts} onCycleChange={replaceCycle}/>
           ) : step === 2 ? (
             <PlanStep key={cycle.id} campaign={campaign} cycle={cycle} accounts={accounts}
               isCurrent={cycle.start_date <= today && today <= cycle.end_date}

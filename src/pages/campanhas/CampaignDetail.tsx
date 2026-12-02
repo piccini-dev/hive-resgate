@@ -15,6 +15,7 @@ import { accountApi, campaignApi, cycleApi } from '@/lib/campaignApi';
 import { campaignWeek, formatDay, formatRange } from '@/lib/campaign/dates';
 import { CAMPAIGN_STATUS_LABELS, CYCLE_STATUS_LABELS } from '@/lib/campaign/labels';
 import { CAMPAIGN_TYPE_LABELS, type Campaign, type CampaignCycle, type SocialAccount } from '@/types';
+import { todayISO } from '@/lib/schedule';
 
 export function CampaignDetail() {
   const { id } = useParams<{ id: string }>();
@@ -47,7 +48,7 @@ export function CampaignDetail() {
   }
 
   const wk = campaignWeek(campaign.start_date, campaign.duration_weeks);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   const campaignAccounts = accounts.filter((a) => campaign.account_ids.includes(a.id));
 
   async function patch(p: Partial<Campaign>, msg: string) {

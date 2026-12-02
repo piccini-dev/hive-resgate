@@ -4,6 +4,7 @@ import { HiveNote } from '@/components/campaign/HiveNote';
 import { formatDay, formatRange } from '@/lib/campaign/dates';
 import { CYCLE_STATUS_LABELS } from '@/lib/campaign/labels';
 import { CAMPAIGN_TYPE_LABELS, type Campaign, type CampaignCycle } from '@/types';
+import { todayISO } from '@/lib/schedule';
 
 function Radio({ on }: { on: boolean }) {
   return <span className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${on ? 'border-accent' : 'border-border'}`}>
@@ -16,7 +17,7 @@ export function CampaignCyclePicker({ campaigns, campaignId, cycles, cycleId, re
   onCampaign: (id: string) => void; onCycle: (id: string) => void; onAvulso: () => void;
 }) {
   const [showAll, setShowAll] = useState(false);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   // Ciclos que passaram sem terminar continuam acessíveis (marcados "Atrasado");
   // os concluídos aparecem em "Ver ciclos anteriores" (pra editar/reprogramar).
   const late = cycles.filter((c) => c.end_date < today && c.status !== 'done');

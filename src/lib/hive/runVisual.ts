@@ -17,7 +17,11 @@ import { composeM03 } from './composeM03';
 import { ensureM01Asset, clearM01AssetCache } from './marcosImage';
 import { generateMarcosPhoto, TEXT_SPACE_TO_PLACE } from './marcosPhoto';
 import { imageDims, listMarcosPhotos } from './assetLib';
-import { generationUnavailable, photoUsage, requireNewImage } from './imagePolicy';
+import { generationUnavailable, leastUsedPhoto, photoUsage, requireNewImage } from './imagePolicy';
+import { supabase } from '@/lib/supabase';
+
+// Peças renderizadas em paralelo ainda não gravaram a decisão: conta a escolha delas também.
+const pickedThisSession: string[] = [];
 import { renderFabricToDataUrl } from '@/lib/templates/renderPost';
 import { uploadAssetImage } from '@/lib/storage';
 
@@ -129,7 +133,13 @@ export async function generateHiveImage(params: {
         if (params.forceBg || params.photoAdjust) throw generationUnavailable(r.status, r.reason);
         const photos = await listMarcosPhotos();
         const allowed = photos.filter(p => p.is_active !== false && photoUsage(p.semantic) === 'reusable' && (r.status !== 'needs_real_photo' || ['real','real_adapted'].includes(p.origin)));
-        const real = allowed.find(p => p.id === decision.asset?.id || p.url === decision.asset?.url) ?? allowed[0];
+        // Sem estilo aprovado, reusa a biblioteca girando: antes caía sempre na mesma foto (allowed[0]).
+        const { data: recentPosts } = await supabase.from('user_posts').select('visual_decision')
+          .eq('user_id', params.userId).neq('id', params.postId).order('created_at', { ascending: false }).limit(40);
+        const recentUrls = [...(recentPosts ?? []).map(p => (p.visual_decision as { asset?: { url?: string } } | null)?.asset?.url ?? ''), ...pickedThisSession];
+        const suggested = allowed.filter(p => p.id === decision.asset?.id || p.url === decision.asset?.url);
+        const real = leastUsedPhoto([...suggested, ...allowed.filter(p => !suggested.includes(p))], recentUrls.filter(Boolean));
+        if (real?.url) pickedThisSession.push(real.url);
         if (!real?.url) throw new Error('Não há foto autorizada para reutilização. Configure Fotos e geração em Templates ou aprove um estilo para gerar uma nova imagem.');
         const tags = (real as { semantic?: { espaco_texto?: string; texto_cor?: string } }).semantic;
         asset = { url: real.url, width: (real as { width?: number }).width ?? null, height: (real as { height?: number }).height ?? null,

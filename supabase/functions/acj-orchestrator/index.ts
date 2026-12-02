@@ -32,7 +32,7 @@ async function campaignPlan(apiKey: string, userId: string, input: Row) {
     if (!row) throw Object.assign(new Error('Campanha não encontrada'), { status: 404 });
     c = { ...row, weeks: row.duration_weeks };
     if (input.adoption === 'late') {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()); // dia de SP, não UTC
       const [cycles, pieces] = await Promise.all([
         fetchRest<Row[]>(`/campaign_cycles?campaign_id=eq.${row.id}&select=idx,start_date,end_date,status&order=idx.asc`),
         fetchRest<Row[]>(`/user_posts?campaign_id=eq.${row.id}&status=in.(published,scheduled,approved)&select=title,status,carousel_text,platform&order=created_at.desc&limit=30`),
