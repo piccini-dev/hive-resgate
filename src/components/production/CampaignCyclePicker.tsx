@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CalendarDays, ChevronRight, Plus } from 'lucide-react';
 import { HiveNote } from '@/components/campaign/HiveNote';
 import { formatDay, formatRange } from '@/lib/campaign/dates';
@@ -42,6 +43,9 @@ export function CampaignCyclePicker({ campaigns, campaignId, cycles, cycleId, re
             <span className="mt-1 h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: c.color ?? '#94A3B8' }} />
           </button>
         ))}
+        {campaignId && campaigns.some((c) => c.id === campaignId) && (
+          <Link to={`/campanhas/${campaignId}`} className="block px-1 text-xs text-muted-foreground underline hover:text-foreground" data-testid="manage-campaign">Editar, pausar ou encerrar esta campanha</Link>
+        )}
         <button type="button" onClick={onAvulso} className="flex w-full items-center gap-3 rounded-xl border border-dashed p-3 text-left hover:bg-accent/5">
           <Plus className="h-4 w-4 text-muted-foreground" />
           <span><span className="block text-sm font-semibold">Sem campanha</span><span className="block text-xs text-muted-foreground">Criar um conteúdo avulso.</span></span>

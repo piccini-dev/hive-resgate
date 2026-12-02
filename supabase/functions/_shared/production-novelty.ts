@@ -200,3 +200,12 @@ export function verifiedRepeatEvidence(data: unknown, historyIds: readonly strin
   }
   return { repeat: true, against_id, reason: reason.slice(0, 260) };
 }
+
+// Objetivo da semana do ciclo: o bloco da linha estratégica ("1" ou "1–2") que contém o ciclo.
+export function weekObjective(strategy: { matrix?: Array<{ weeks?: string; focus?: string }> } | null | undefined, idx: number): string | null {
+  const block = (strategy?.matrix ?? []).find((b) => {
+    const [a, z = a] = String(b.weeks ?? '').split('–').map(Number);
+    return idx >= a && idx <= z;
+  });
+  return block?.focus?.trim() || null;
+}

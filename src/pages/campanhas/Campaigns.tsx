@@ -71,11 +71,14 @@ export function Campaigns() {
                     {wk?.state === 'finished' && <span>Período concluído</span>}
                     <span className="ml-2">· {produced === 0 ? 'Nenhum conteúdo produzido ainda' : `${produced} conteúdo${produced > 1 ? 's' : ''}`}</span>
                   </div>
-                  {c.status === 'active' && (
-                    <Button size="sm" variant="outline" onClick={() => navigate(`/producao?campaign=${c.id}`)}>
-                      {produced === 0 ? 'Iniciar produção' : 'Continuar produção'} <ArrowRight className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="ghost" onClick={() => navigate(`/campanhas/${c.id}`)}>Editar ou encerrar</Button>
+                    {c.status === 'active' && (
+                      <Button size="sm" variant="outline" onClick={() => navigate(`/producao?campaign=${c.id}`)}>
+                        {produced === 0 ? 'Iniciar produção' : 'Continuar produção'} <ArrowRight className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
