@@ -8,7 +8,7 @@ import { SequenceWorkspace } from '@/components/sequence/SequenceWorkspace';
 import { planApi } from '@/lib/sequence/service';
 import { isoToLocalInput, localInputToIso, nowLocalInput } from '@/lib/schedule';
 import { isAvulso } from '@/lib/campaign/avulso';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -35,6 +35,8 @@ import { visualReviewState } from '@/lib/sequence/editing';
 // ou ficar presa esperando uma execução que não fala mais com ela.
 type Prog = { done: number; total: number } | null;
 const RUNS = new Map<string, { progress: Prog; listeners: Set<(p: Prog) => void> }>();
+// O erro da última produção fica na tela (e sobrevive à troca de etapa) até a próxima tentativa.
+const RUN_ERRORS = new Map<string, string>();
 
 type View = { kind: 'overview' } | { kind: 'gallery' } | { kind: 'choose'; group: string } | { kind: 'edit'; pieceId: string } | { kind: 'approved'; pieceId: string };
 
@@ -75,6 +77,8 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
   const [pageUnits,setPageUnits]=useState<PostUnit[]>([]);
   const [visualPending,setVisualPending]=useState(0);
   const [runNonce, setRunNonce] = useState(0);
+  const [runError, setRunError] = useState<string | null>(() => RUN_ERRORS.get(cycle.id) ?? null);
+  const retryBlocked = useRef(false);
   const [view, setView] = useState<View>({ kind: productionBatchId ? 'gallery' : 'overview' });
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   // Só mostra o resumo depois de decidir se há algo a produzir (sem "piscar" um
@@ -106,7 +110,9 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
   // Carrega e, se faltar produzir algo, a Hive produz (retoma de onde parou).
   useEffect(() => {
     let alive = true;
-    const listener = (pr: Prog) => { if (!alive) return; setProgress(pr); if (pr === null) void load(); };
+    const listener = (pr: Prog) => { if (!alive) return; setProgress(pr); if (pr === null) { setRunError(RUN_ERRORS.get(cycle.id) ?? null); void load(); } };
+    const retry = retryBlocked.current;
+    retryBlocked.current = false;
     void (async () => {
       const running = RUNS.get(cycle.id);
       if (running) { running.listeners.add(listener); setProgress(running.progress); await load(); setChecked(true); return; }
@@ -115,7 +121,7 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
       if (!alive || !currentUser) return;
       const again = RUNS.get(cycle.id);
       if (again) { again.listeners.add(listener); setProgress(again.progress); setChecked(true); return; }
-      const todo = productionTodo(c, i, p, pl, productionBatchId);
+      const todo = productionTodo(c, i, p, pl, productionBatchId, retry);
       const n = todo.validation.length + todo.unfold.length + todo.sequences.length + visuals.todo.length;
       if (n === 0) { setChecked(true); return; }
       const run = { progress: { done: 0, total: n } as Prog, listeners: new Set([listener]) };
@@ -123,10 +129,12 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
       const emit = (pr: Prog) => { run.progress = pr; run.listeners.forEach((l) => l(pr)); };
       emit(run.progress);
       setChecked(true);
+      RUN_ERRORS.delete(cycle.id);
+      setRunError(null);
       try {
-        await produceCycle(currentUser.id, cycle, { contents: c, ideas: i, pieces: p, plans: pl }, edName, (done, total) => emit({ done, total }));
+        await produceCycle(currentUser.id, cycle, { contents: c, ideas: i, pieces: p, plans: pl }, edName, (done, total) => emit({ done, total }), retry);
       } catch (e) {
-        toast.error((e as Error).message.slice(0, 200));
+        RUN_ERRORS.set(cycle.id, (e as Error).message);
       } finally {
         RUNS.delete(cycle.id);
         emit(null);
@@ -165,6 +173,16 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
   const unfinishedPlans = productionBatchId ? plans.filter(p=>p.production_batch_id===productionBatchId&&p.status==='planned') : [];
   const editorialBlocked = unfinishedPlans.filter(needsEditorialRebrief);
   const resumablePlans = unfinishedPlans.length - editorialBlocked.length;
+  const retryWithOtherArgument = () => { retryBlocked.current = true; setRunNonce(n => n + 1); };
+  const runAlert = runError && !progress ? <p role="alert" className="select-text rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm" data-testid="production-error">{runError}</p> : null;
+  const blockedNotice = editorialBlocked.length > 0 ? <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm" role="status" data-testid="production-editorial-blocked">
+    <p className="font-medium">{editorialBlocked.length === 1 ? '1 peça repetiria' : `${editorialBlocked.length} peças repetiriam`} um argumento já publicado nesta marca.</p>
+    <p className="mt-1 text-muted-foreground">A Hive pode escrever de novo por outro ângulo da mesma base. Se preferir escolher o ângulo, reformule a proposta.</p>
+    <div className="mt-2 flex flex-wrap gap-2">
+      <Button variant="accent" size="sm" disabled={!!progress} onClick={retryWithOtherArgument}>Tentar com outro argumento</Button>
+      {onReplan&&<Button variant="outline" size="sm" onClick={onReplan}>Reformular recortes <ArrowRight className="h-3 w-3" /></Button>}
+    </div>
+  </div> : null;
   const fromValidation = units.filter((u) => u.main.piece_role === 'validation').length;
   const pieceById = (id: string) => pieces.find((p) => p.id === id);
   const replacePiece = (p: UserPost) => setPieces((ps) => ps.map((x) => (x.id === p.id ? p : x)));
@@ -239,6 +257,7 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
           </div>
         ) : (
           <>
+            {runAlert}
             <div className="grid grid-cols-3 gap-3" data-testid="production-summary">
               <div className="rounded-2xl border bg-card p-4"><p className="font-display text-3xl font-bold">{units.length}</p><p className="text-xs text-muted-foreground">peças previstas</p></div>
               <div className="rounded-2xl border bg-card p-4"><p className="font-display text-3xl font-bold">{productionBatchId ? approvedCount : fromValidation}</p><p className="text-xs text-muted-foreground">já aprovadas nesta revisão</p></div>
@@ -248,11 +267,7 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
               <p className="text-sm">Há peças cuja produção ainda não terminou. O que já foi gerado será preservado.</p>
               <p className="text-sm">{unfinishedPlans.length} peças aguardam conteúdo; {visualPending} sequências têm imagens pendentes. {pending.length} posts já estão disponíveis para revisar.</p>
               {plans.filter(p => p.production_batch_id === productionBatchId && p.generation_error).map(p => <p key={p.id} className="text-xs text-muted-foreground">{p.format==='carousel'?'Carrossel':p.format==='story'?'Stories':'Imagem única'} · {p.approach}: {p.generation_error}</p>)}
-              {editorialBlocked.length>0&&<div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm" role="status">
-                <p className="font-medium">{editorialBlocked.length} recorte(s) repetem argumentos já publicados nesta marca.</p>
-                <p className="mt-1 text-muted-foreground">Repetir a geração sem mudar a abordagem não resolverá. Você pode reformular a proposta, confirmando antes de substituir quaisquer rascunhos.</p>
-                {onReplan&&<Button variant="outline" className="mt-2" size="sm" onClick={onReplan}>Reformular recortes <ArrowRight className="h-3 w-3" /></Button>}
-              </div>}
+              {blockedNotice}
               <Button variant="outline" disabled={!!progress||(!resumablePlans&&!visualPending)} onClick={() => setRunNonce(n => n+1)}>Retomar produção pendente</Button>
             </section>}
             <div className="flex justify-end"><Button variant="accent" size="lg" onClick={() => setView({ kind: 'gallery' })}>Revisar produção <ArrowRight className="h-4 w-4" /></Button></div>
@@ -277,13 +292,10 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
           <p className="text-sm">{Math.max(units.length,plans.filter(p=>p.production_batch_id===productionBatchId&&p.status!=='removed').length)} peças previstas · {approvedCount} aprovadas · {pending.length} prontas para revisar</p>
           <p className="text-xs text-muted-foreground">Revise as peças abaixo. Aprovar não agenda: as contas e datas serão definidas depois.</p>
           {progress&&<div data-testid="produce-progress"><p role="status" className="flex gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin"/>Produzindo peças e imagens: {progress.done} de {progress.total}.</p></div>}
+          {runAlert}
           {!progress&&(unfinishedPlans.length>0||visualPending>0)&&<div className="space-y-2">
             <p className="text-sm">{unfinishedPlans.length} peças aguardam conteúdo; {visualPending} sequências têm imagens pendentes. {pending.length} posts já estão disponíveis para revisar.</p>
-            {editorialBlocked.length>0&&<div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm" data-testid="production-editorial-blocked">
-              <p className="font-medium">{editorialBlocked.length} recorte(s) exigem outra abordagem editorial.</p>
-              <p className="mt-1 text-muted-foreground">A Hive encontrou argumentos já publicados nesta marca. Não repetirá automaticamente as peças; volte à proposta para escolher contribuições diferentes.</p>
-              {onReplan&&<Button variant="outline" className="mt-2" size="sm" onClick={onReplan}>Reformular recortes <ArrowRight className="h-3 w-3" /></Button>}
-            </div>}
+            {blockedNotice}
             <Button variant="outline" disabled={!resumablePlans&&!visualPending} onClick={()=>setRunNonce(n=>n+1)}>Retomar produção pendente</Button>
           </div>}
           {pending.length>0&&<Button size="sm" variant="outline" disabled={!!progress} onClick={()=>nextPending()}>Ir para a próxima pendente <ArrowRight className="h-4 w-4"/></Button>}
@@ -309,18 +321,30 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
             <section key={c.id} className="space-y-3 rounded-2xl border bg-card p-4" data-testid="gallery-content">
               <p className="text-sm font-semibold"><span className="mr-2 text-muted-foreground">{String(n + 1).padStart(2, '0')}.</span>{c.title}</p>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {us.map((u) => (
+                {us.map((u) => {
+                  const unwritten = productionBatchId ? plans.find(pl => pl.id === u.main.plan_id && pl.status === 'planned') : undefined;
+                  const blocked = !!unwritten && needsEditorialRebrief(unwritten);
+                  return (
                   <div key={u.key} id={`review-piece-${u.main.id}`} className={`space-y-2 ${['carousel','story'].includes(u.main.format)?'sm:col-span-2 lg:col-span-3':''}`} data-testid="gallery-unit">
-                    <button type="button" disabled={!canReviewProduction(u.main,plans,productionBatchId)} onClick={() => openUnit(u)} className="block w-full min-w-0 text-left"><Preview piece={u.main} units={pageUnits.filter(p=>p.post_id===u.main.id)} className="aspect-[4/5]" /></button>
+                    {unwritten
+                      ? <div className="space-y-1 rounded-xl border border-dashed p-4" data-testid="unwritten-piece">
+                          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">O que esta peça vai trazer</p>
+                          <p className="text-sm">{unwritten.approach?.trim() || unwritten.purpose}</p>
+                          {unwritten.generation_error && <p className="select-text text-xs text-muted-foreground" data-testid="unwritten-reason">Por que parou: {unwritten.generation_error}</p>}
+                        </div>
+                      : <button type="button" disabled={!canReviewProduction(u.main,plans,productionBatchId)} onClick={() => openUnit(u)} className="block w-full min-w-0 text-left"><Preview piece={u.main} units={pageUnits.filter(p=>p.post_id===u.main.id)} className="aspect-[4/5]" /></button>}
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="flex items-center gap-1.5"><PlatformIcon p={u.main.platform} className="h-3.5 w-3.5" />{u.main.platform === 'linkedin' ? 'LinkedIn' : 'Instagram'} · {accountLabel(u.main.account_id)}
                         {(u.main.format === 'carousel' || u.main.format === 'story') && <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px]" data-testid="unit-format">{u.main.format === 'story' ? 'Stories' : 'Carrossel'}{u.main.script_status === 'draft'&&u.main.metadata?.production_flow!=='base_v2' ? ' · roteiro' : ''}</span>}</span>
-                      <span className={`font-semibold ${u.approved?'text-emerald-600':stateOf(u.main)==='failed'?'text-destructive':'text-accent'}`} data-testid="unit-status">{u.approved?'Aprovado':u.main.metadata?.production_flow==='base_v2'?({ready:'Pronta para revisar',producing:'Imagens em produção',failed:'Produção interrompida',pending:'Produção pendente',approved:'Aprovado'}[stateOf(u.main)]):'Para revisar'}</span>
+                      <span className={`font-semibold ${u.approved?'text-emerald-600':stateOf(u.main)==='failed'?'text-destructive':'text-accent'}`} data-testid="unit-status">{u.approved?'Aprovado':blocked?'Precisa de outro argumento':unwritten?.generation_error?'Produção interrompida':u.main.metadata?.production_flow==='base_v2'?({ready:'Pronta para revisar',producing:'Imagens em produção',failed:'Produção interrompida',pending:'Produção pendente',approved:'Aprovado'}[stateOf(u.main)]):'Para revisar'}</span>
                     </div>
                     {!u.approved&&stateOf(u.main)==='failed'&&<p className="text-xs text-muted-foreground">Há uma imagem que não ficou pronta. Abra a peça para ver o motivo e retomar sem refazer as demais.</p>}
-                    <Button size="sm" variant="outline" className="w-full" disabled={!canReviewProduction(u.main,plans,productionBatchId)} onClick={()=>openUnit(u)}>{u.approved?'Ver peça aprovada':stateOf(u.main)==='failed'?'Ver falha e retomar':u.main.metadata?.production_flow==='base_v2'?'Revisar peça':'Revisar propostas'} <ArrowRight className="h-3.5 w-3.5"/></Button>
+                    {unwritten
+                      ? <Button size="sm" variant="outline" className="w-full" disabled={!!progress} onClick={blocked?retryWithOtherArgument:()=>setRunNonce(n=>n+1)}>{blocked?'Tentar com outro argumento':'Retomar produção'}</Button>
+                      : <Button size="sm" variant="outline" className="w-full" disabled={!canReviewProduction(u.main,plans,productionBatchId)} onClick={()=>openUnit(u)}>{u.approved?'Ver peça aprovada':stateOf(u.main)==='failed'?'Ver falha e retomar':u.main.metadata?.production_flow==='base_v2'?'Revisar peça':'Revisar propostas'} <ArrowRight className="h-3.5 w-3.5"/></Button>}
                   </div>
-                ))}
+                  );
+                })}
               </div>
               {allowAutoProduction && !productionBatchId && !cycle.plan?.production && <PiecePlanPanel content={c} plans={plans.filter((pl) => pl.content_id === c.id)} pieces={pieces.filter((x) => x.content_id === c.id)}
                 accounts={accounts.filter((a) => (campaign.account_ids ?? []).includes(a.id) || !(campaign.account_ids ?? []).length)}

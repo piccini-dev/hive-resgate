@@ -272,6 +272,43 @@ test.describe('F29 · base reutilizável → proposta → post → destinos',()=
     expect(source.body).toEqual(base.body);
   });
 
+  test('peça barrada por repetição: o motivo fica na tela e a Hive reescreve por outro ângulo a pedido',async({page})=>{
+    test.setTimeout(240000);
+    const f=await setup(),user=e2eUser(),client=await loginAs(user.email,user.password,user.id);
+    await mockProduction(page);
+    const blocked='Este texto retomou um argumento já publicado nesta marca: repete a tese da clareza. Desenvolva outro argumento, aplicação ou percurso antes de propor a peça.';
+    const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','content-type':'application/json'};
+    let images=0;
+    await page.route('**/functions/v1/sequence-script',async route=>{
+      if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers:cors});
+      images++;
+      // A primeira tentativa é barrada pela trava; a segunda traz outro argumento.
+      if(images===1)return route.fulfill({status:422,headers:cors,body:JSON.stringify({success:false,error:blocked})});
+      return route.fulfill({status:200,headers:cors,body:JSON.stringify({success:true,quote:'Outro ângulo da mesma base',caption:'Um argumento que ainda não foi publicado.'})});
+    });
+    const [cycle]=await sql<{updated_at:string}>(`select updated_at from campaign_cycles where id='${f.cycle}'`);
+    const [base]=await sql<{body:object}>(`select body from contents where id='${f.base.contentId}'`);
+    expect((await client.rpc('approve_cycle_production',{p_cycle:f.cycle,p_command:crypto.randomUUID(),p_expected_updated:cycle.updated_at,p_bases:[{id:f.base.contentId,body:base.body}],p_items:[{content_id:f.base.contentId,platform:'instagram',format:'image',approach:'Clareza como antídoto à sobrecarga',purpose:'Nomear a causa da sobrecarga',template_family:'M01',editorial_slug:'diagnostico-sistemico'}],p_replace:[]})).status).toBe(200);
+    await page.goto(`/producao?campaign=${f.camp.id}&cycle=${f.cycle}`);
+    // O cartão diz o que a peça é e por que parou; o aviso não some sozinho.
+    await expect(page.getByTestId('unit-status')).toHaveText('Precisa de outro argumento',{timeout:120000});
+    await expect(page.getByTestId('unwritten-piece')).toContainText('Clareza como antídoto à sobrecarga');
+    await expect(page.getByTestId('unwritten-reason')).toContainText('repete a tese da clareza');
+    await expect(page.getByTestId('production-error')).toContainText('repete a tese da clareza');
+    await page.waitForTimeout(6000);
+    await expect(page.getByTestId('production-error')).toBeVisible();
+    // Reabrir a tela não gasta outra tentativa sozinha.
+    await page.reload();
+    await expect(page.getByTestId('production-editorial-blocked')).toBeVisible({timeout:60000});
+    expect(images).toBe(1);
+    await page.getByTestId('gallery-unit').getByRole('button',{name:'Tentar com outro argumento'}).click();
+    await expect(page.getByTestId('unit-status')).toHaveText('Pronta para revisar',{timeout:120000});
+    expect(images).toBe(2);
+    await expect(page.getByTestId('production-editorial-blocked')).toHaveCount(0);
+    await expect(page.getByTestId('production-error')).toHaveCount(0);
+    const [plan]=await sql<{status:string;generation_error:string|null}>(`select status,generation_error from content_piece_plans where cycle_id='${f.cycle}'`);
+    expect(plan).toEqual({status:'produced',generation_error:null});
+  });
   test('roteiro concluído retoma imagens, preserva as prontas e abre revisão visual lado a lado',async({page})=>{
     test.setTimeout(240000);
     const f=await setup(),user=e2eUser(),client=await loginAs(user.email,user.password,user.id);
