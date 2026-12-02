@@ -3,7 +3,7 @@ import { canReviewProduction,editorialPieces,pendingProduction,productionProblem
 import { appPublicAssetUrl } from '../src/lib/hive/publicAsset';
 import type { Content,FormatCapability,PiecePlan,PostUnit,UserPost } from '../src/types';
 import { needsSequenceRender, sequenceReviewSnapshot, sequenceVisualTodo } from '../src/lib/sequence/visual-state';
-import { NarrativeOverlapError, productionCandidateText, validateNoveltyConflicts, withNovelContribution, withoutNoveltyConflicts, usableProductionProposals, scopedPostHistoryQuery, verifiedRepeatEvidence, withMemoryNeighbors, publishedByBase, weekObjective } from '../supabase/functions/_shared/production-novelty';
+import { NarrativeOverlapError, productionCandidateText, validateNoveltyConflicts, withNovelContribution, withoutNoveltyConflicts, usableProductionProposals, scopedPostHistoryQuery, verifiedRepeatEvidence, withMemoryNeighbors, publishedByBase, weekObjective, approachBrief } from '../supabase/functions/_shared/production-novelty';
 import { finalizeStrategy, weeklyFocus } from '../src/lib/campaign/strategy';
 const bases=[{id:'base',status:'validated'}] as Content[];
 const caps=[{platform:'instagram',format:'image'},{platform:'instagram',format:'carousel'},{platform:'instagram',format:'story'},{platform:'linkedin',format:'carousel'}] as FormatCapability[];
@@ -179,6 +179,16 @@ test('sobreposição gera outro recorte antes de entregar a proposta, preservand
   expect(result).toEqual({base:'mesma-base',text:'aplicação diferente'});
   expect(reviewed).toEqual(['argumento repetido','aplicação diferente']);
   expect(inputs[1]).toContain('outro argumento');
+});
+test('depois de uma repetição, a abordagem planejada deixa de ser ordem para a nova tentativa',()=>{
+  expect(approachBrief('Clareza como antídoto','Nomear a causa',false)).toBe('ABORDAGEM DESTA PEÇA: Clareza como antídoto\n\nPROPÓSITO: Nomear a causa');
+  const retry=approachBrief('Clareza como antídoto','Nomear a causa',true);
+  expect(retry).toContain('NÃO a siga');
+  expect(retry).toContain('outro ângulo da mesma base');
+  expect(retry).toContain('Nomear a causa');
+  expect(retry).not.toContain('ABORDAGEM DESTA PEÇA');
+  expect(approachBrief(null,null,true)).toBe('');
+  expect(approachBrief(' ','Só o propósito',true)).toBe('PROPÓSITO: Só o propósito');
 });
 test('tentativas de diferenciação são limitadas e falhas técnicas não viram repetição',async()=>{
   let n=0;

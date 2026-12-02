@@ -22,11 +22,20 @@ export async function withNovelContribution<T>(
     catch (e) {
       if (!(e instanceof NarrativeOverlapError)) throw e;
       lastOverlap = e;
-      feedback = 'A tentativa anterior repetiu uma contribuição já explorada. Preserve a base e a intenção aprovadas, mas desenvolva outro argumento, aplicação ou percurso substantivo. Trocar título, sinônimos ou formato não basta. ' + e.message;
+      feedback = 'A tentativa anterior repetiu uma contribuição já explorada. Preserve a base, o material e a editoria, mas desenvolva outro argumento, aplicação ou percurso substantivo. Trocar título, sinônimos ou formato não basta. ' + e.message;
     }
   }
   // Informe a razão concreta da recusa, sem mascarar uma falha repetida.
   throw lastOverlap ?? new NarrativeOverlapError();
+}
+
+// Depois de uma repetição, a abordagem aprovada deixa de ser ordem: seguir a mesma
+// abordagem levava as três tentativas ao mesmo argumento já publicado.
+export function approachBrief(approach: string | null | undefined, purpose: string | null | undefined, retrying: boolean): string {
+  const a = approach?.trim(), p = purpose?.trim();
+  if (!a) return p ? `PROPÓSITO: ${p}` : '';
+  if (!retrying) return [`ABORDAGEM DESTA PEÇA: ${a}`, p ? `PROPÓSITO: ${p}` : ''].filter(Boolean).join('\n\n');
+  return `ABORDAGEM PLANEJADA (levou a um argumento já publicado; NÃO a siga): ${a}\nEscolha outro ângulo da mesma base e do material${p ? `, ainda útil para: ${p}` : ''}.`;
 }
 
 export interface NoveltyConflict { index: number; against_id?: string; against_index?: number; reason: string }
