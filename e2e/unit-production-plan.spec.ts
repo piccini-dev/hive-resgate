@@ -3,7 +3,8 @@ import { canReviewProduction,editorialPieces,pendingProduction,productionProblem
 import { appPublicAssetUrl } from '../src/lib/hive/publicAsset';
 import type { Content,FormatCapability,PiecePlan,PostUnit,UserPost } from '../src/types';
 import { needsSequenceRender, sequenceReviewSnapshot, sequenceVisualTodo } from '../src/lib/sequence/visual-state';
-import { NarrativeOverlapError, productionCandidateText, validateNoveltyConflicts, withNovelContribution, withoutNoveltyConflicts, usableProductionProposals, scopedPostHistoryQuery, verifiedRepeatEvidence, withMemoryNeighbors, publishedByBase } from '../supabase/functions/_shared/production-novelty';
+import { NarrativeOverlapError, productionCandidateText, validateNoveltyConflicts, withNovelContribution, withoutNoveltyConflicts, usableProductionProposals, scopedPostHistoryQuery, verifiedRepeatEvidence, withMemoryNeighbors, publishedByBase, weekObjective } from '../supabase/functions/_shared/production-novelty';
+import { finalizeStrategy, weeklyFocus } from '../src/lib/campaign/strategy';
 const bases=[{id:'base',status:'validated'}] as Content[];
 const caps=[{platform:'instagram',format:'image'},{platform:'instagram',format:'carousel'},{platform:'instagram',format:'story'},{platform:'linkedin',format:'carousel'}] as FormatCapability[];
 const item=(p:Partial<ProductionItem>={}):ProductionItem=>({content_id:'base',platform:'instagram',format:'carousel',approach:'Investigar o padrão',purpose:'Dar progressão à leitura',architecture:'conceito',template_family:'M03',editorial_slug:'sistemica',discovery_ids:[],...p});
@@ -357,4 +358,22 @@ test('proposta recebe o que cada base já publicou, sem espelhos e com limite po
   expect(byBase.get('b1')).toEqual([{quando:'2026-11-10',plataforma:'instagram',formato:'image',abordagem:'abordagem A',disse:'disse a'}]);
   expect(byBase.get('b2')?.[0].abordagem).toBeNull();
   expect([...byBase.keys()]).toEqual(['b1','b2']);
+});
+test('linha estratégica: objetivo por semana, com fallback, e o ciclo acha o seu', () => {
+  const lv = (alto: string[]) => Object.fromEntries(['presenca', 'posicionamento', 'autoridade', 'relacionamento', 'produtos'].map((f) => [f, alto.includes(f) ? 'alto' : 'medio'])) as never;
+  const phases = [lv(['presenca']), lv(['presenca', 'posicionamento']), lv(['autoridade']), lv([])];
+  const base = { mix: { presenca: 40, posicionamento: 20, autoridade: 20, relacionamento: 15, produtos: 5 }, rationale: 'r', phases, recommended_weeks: 2, duration_rationale: 'd' };
+  const ai = { '1': ['só uma'], '2': ['a', 'b'], '4': ['w1', 'w2', 'w3', 'w4'] };
+  expect(weeklyFocus({ ...base, weekly_focus: ai }, 2)).toEqual(['a', 'b']);
+  expect(weeklyFocus({ ...base, weekly_focus: ai }, 6)).toEqual(['w1', 'w2', 'w3', 'w4']);   // 4 blocos → as 4 semanas
+  expect(weeklyFocus({ ...base, weekly_focus: ai }, 3)).toEqual(['w1', 'w3', 'w4']);         // proporcional
+  // Sem texto da IA (função antiga ou IA fora): as funções em alta da fase; nada em alta → vazio.
+  expect(weeklyFocus(base, 4)).toEqual(['Foco em ampliar presença.', 'Foco em ampliar presença e fortalecer posicionamento.', 'Foco em construir autoridade.', '']);
+
+  const s = finalizeStrategy({ ...base, weekly_focus: ai }, 6, ['w1', '  editado  ', '', 'w4']);
+  expect(s.matrix.map((b) => [b.weeks, b.focus])).toEqual([['1–2', 'w1'], ['3–4', 'editado'], ['5', undefined], ['6', 'w4']]);
+  expect(weekObjective(s, 4)).toBe('editado');
+  expect(weekObjective(s, 6)).toBe('w4');
+  expect(weekObjective(s, 5)).toBeNull();
+  expect(weekObjective(null, 1)).toBeNull();
 });

@@ -402,6 +402,7 @@ export const edge = {
       phases: Array<Record<'presenca' | 'posicionamento' | 'autoridade' | 'relacionamento' | 'produtos', 'muito_baixo' | 'baixo' | 'medio' | 'alto'>>;
       recommended_weeks: number;
       duration_rationale: string;
+      weekly_focus?: Record<string, string[]>;
     };
   }> {
     return postEdge('campaign-strategy', input);

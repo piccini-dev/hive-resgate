@@ -12,7 +12,7 @@ test.describe('F13 · ACJ — fluxo', () => {
   test.beforeEach(async () => { await cleanupE2EData(); });
   test.afterAll(async () => { await cleanupE2EData(); });
 
-  test('wizard: plano ACJ preparado na estratégia definida, aprovação é um clique separado', async ({ page }) => {
+  test('wizard: a ACJ não aparece; o plano é salvo como recomendação, sem aprovação', async ({ page }) => {
     const acjCalls: Array<Record<string, unknown>> = [];
     await mockCampaignAI(page);
     await mockAcj(page, acjCalls);
@@ -20,26 +20,20 @@ test.describe('F13 · ACJ — fluxo', () => {
     await page.goto('/campanhas/nova');
     await page.getByLabel('Conte para a Hive o que você pretende fazer.').fill('Quero ser referência em liderança sistêmica.');
     await page.getByRole('button', { name: 'Continuar →' }).click();
-    await page.getByRole('button', { name: 'Sim, continuar →' }).click();
-    await page.getByRole('button', { name: 'Usar estratégia recomendada →' }).click();
-    await page.getByRole('button', { name: 'Continuar →' }).click();
-
-    const card = page.getByTestId('wizard-acj');
-    await expect(card).toContainText('Esta campanha também possui uma arquitetura relacional');
-    await expect(card.getByTestId('acj-plan-status')).toHaveText('Aguardando aprovação');
-    await expect(card.getByTestId('acj-mix-ACJ-01')).toContainText('35%');
-    expect(acjCalls[0]).toMatchObject({ action: 'campaign_plan', adoption: 'native' });
-    expect((acjCalls[0].draft as { strategy: { mix: Record<string, number> } }).strategy.mix.presenca).toBe(35);
-    await card.getByTestId('wizard-acj-approve').click();
-    await expect(card.getByTestId('acj-plan-status')).toHaveText('Aprovado');
+    await expect(page.getByTestId('weekly-line')).toBeVisible();
+    await expect(page.getByText('arquitetura relacional')).toHaveCount(0);
     await page.getByRole('button', { name: 'Ativar campanha →' }).click();
     await expect(page.getByText('Sua campanha começou.')).toBeVisible();
 
     const { id: uid } = e2eUser();
-    const [p] = await sql<{ status: string; approved_by: string; version: number; target_mix: Record<string, number> }>(
+    const plan = () => sql<{ status: string; approved_by: string | null; version: number; target_mix: Record<string, number> }>(
       `select p.status, p.approved_by, p.version, p.target_mix from acj_campaign_plans p join campaigns c on c.id=p.campaign_id where c.user_id='${uid}'`);
-    expect(p).toMatchObject({ status: 'approved', approved_by: uid, version: 1 });
-    expect(Object.values(p.target_mix).reduce((a, b) => a + b, 0)).toBe(100);
+    await expect.poll(async () => (await plan()).length, { timeout: 15_000 }).toBe(1);
+    const [p] = await plan();
+    expect(p).toMatchObject({ status: 'recommended', approved_by: null, version: 1 });
+    expect(Object.values(p.target_mix).reduce((x, y) => x + y, 0)).toBe(100);
+    expect(acjCalls[0]).toMatchObject({ action: 'campaign_plan', adoption: 'native' });
+    expect((acjCalls[0].draft as { weeks: number; strategy: { mix: Record<string, number> } }).strategy.mix.presenca).toBe(35);
   });
 
   test('detalhe da campanha em andamento: gerar plano (adoção tardia) → ajustar → aprovar', async ({ page }) => {

@@ -57,6 +57,7 @@ export const INTENSITY_LABELS: Record<IntensityLevel, string> = {
 export interface StrategyBlock {
   weeks: string;                                   // ex: '1-2'
   levels: Record<StrategicFunction, IntensityLevel>;
+  focus?: string;                                  // objetivo dessas semanas, editável pelo produtor
 }
 
 export interface CampaignStrategy {

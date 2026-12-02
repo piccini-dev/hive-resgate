@@ -77,9 +77,6 @@ test.describe('F15 · identidade e contextos (Fase 1)', () => {
     await picker.selectOption(CONSULTING);
     await page.getByLabel('Conte para a Hive o que você pretende fazer.').fill('Falar com organizações sobre transformação.');
     await page.getByRole('button', { name: 'Continuar →' }).click();
-    await page.getByRole('button', { name: 'Sim, continuar →' }).click();
-    await page.getByRole('button', { name: 'Usar estratégia recomendada →' }).click();
-    await page.getByRole('button', { name: 'Continuar →' }).click();
     await page.getByRole('button', { name: 'Ativar campanha →' }).click();
     await expect(page.getByText('Sua campanha começou.')).toBeVisible();
     expect(calls.moment[0]).toMatchObject({ profile_id: CONSULTING });

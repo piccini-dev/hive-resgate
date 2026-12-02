@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { cleanupE2EData, sql } from './helpers/admin';
 import { e2eUser } from './helpers/env';
-import { mockCampaignAI } from './helpers/mocks';
+import { mockCampaignAI, WEEKLY_FOCUS } from './helpers/mocks';
 import { seedAccounts, seedCampaign } from './helpers/fixtures';
 
 // F2 — Criação de campanha (Telas 02–08), lista e detalhe. IA mockada.
@@ -9,7 +9,7 @@ test.describe('F2 · criação de campanha', () => {
   test.beforeEach(async () => { await cleanupE2EData(); });
   test.afterAll(async () => { await cleanupE2EData(); });
 
-  async function goToStrategy(page: Page) {
+  async function goToProposal(page: Page) {
     await page.goto('/criar');
     await page.getByTestId('create-campaign').click();
     await expect(page).toHaveURL(/\/campanhas\/nova/);
@@ -17,106 +17,96 @@ test.describe('F2 · criação de campanha', () => {
     await page.getByLabel('Conte para a Hive o que você pretende fazer.').fill('Quero ser referência em liderança sistêmica.');
     await page.getByRole('button', { name: 'Continuar →' }).click();
     await expect(page.getByTestId('moment-label')).toHaveText('Expansão de presença');
-    await page.getByRole('button', { name: 'Sim, continuar →' }).click();
-    await expect(page.getByTestId('mix-bars')).toBeVisible();
+    await expect(page.getByTestId('weekly-line')).toBeVisible();
   }
 
-  test('wizard completo: tipo → momento → estratégia → duração → ativa', async ({ page }) => {
+  test('wizard completo: tipo → proposta com o objetivo de cada semana → ativa', async ({ page }) => {
     const calls = await mockCampaignAI(page);
     await seedAccounts();
-    await goToStrategy(page);
-    await expect(page.getByTestId('mix-presenca')).toContainText('35%');
-    await expect(page.getByTestId('strategy-rationale')).toContainText('base');
-    await page.getByRole('button', { name: 'Usar estratégia recomendada →' }).click();
+    await goToProposal(page);
+    // O que é interno da Hive não é decisão desta tela.
+    await expect(page.getByTestId('mix-bars')).toHaveCount(0);
+    await expect(page.getByText('arquitetura relacional')).toHaveCount(0);
 
-    await expect(page.getByText('Por quanto tempo vamos trabalhar esta estratégia?')).toBeVisible();
-    await expect(page.getByTestId('weeks-8')).toContainText('Recomendado');
-    await expect(page.getByTestId('weeks-8')).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: 'Continuar →' }).click();
-
-    await expect(page.getByText('Estratégia definida. Agora vamos transformar isso em conteúdo.')).toBeVisible();
-    await expect(page.getByTestId('campaign-range')).toContainText('8 semanas');
-    await page.getByRole('button', { name: 'Ver estratégia' }).click();
-    await expect(page.getByTestId('strategy-matrix')).toContainText('Sem. 1–2');
+    await expect(page.getByTestId('weeks-2')).toContainText('Recomendado');
+    await expect(page.getByTestId('weeks-2')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('campaign-range')).toContainText('2 semanas');
+    await expect(page.getByLabel('Semana 1', { exact: true })).toHaveValue(WEEKLY_FOCUS['2'][0]);
+    await page.getByTestId('weeks-1').click();
+    await expect(page.getByTestId('campaign-range')).toContainText('1 semana');
+    await expect(page.getByLabel('Semana 1', { exact: true })).toHaveValue(WEEKLY_FOCUS['1'][0]);
+    await page.getByTestId('weeks-2').click();
+    await page.getByLabel('Semana 2', { exact: true }).fill('Foco em seguidores: converter quem chegou em quem acompanha.');
     await page.getByRole('button', { name: 'Ativar campanha →' }).click();
 
     await expect(page.getByText('Sua campanha começou.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Revisar primeiro ciclo →' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Editar, pausar ou encerrar esta campanha' })).toBeVisible();
 
     // O que foi pedido à IA carrega a intenção e o tipo.
     expect(calls.moment[0]).toMatchObject({ type: 'organica', intent: 'Quero ser referência em liderança sistêmica.' });
+    expect(calls.strategy[0]).toMatchObject({ mode: 'recommend', intent: 'Quero ser referência em liderança sistêmica.' });
 
     const { id: uid } = e2eUser();
-    const [c] = await sql<{ id: string; status: string; duration_weeks: number; strategy: { mix: Record<string, number>; matrix: unknown[] }; account_ids: string[]; cadence: Record<string, number>; start_date: string; moment: { label: string } }>(
+    const [c] = await sql<{ id: string; status: string; duration_weeks: number; strategy: { mix: Record<string, number>; matrix: Array<{ weeks: string; focus?: string }> }; account_ids: string[]; cadence: Record<string, number>; start_date: string; moment: { label: string } }>(
       `select id, status, duration_weeks, strategy, account_ids, cadence, start_date::text, moment from campaigns where user_id='${uid}'`);
     expect(c.status).toBe('active');
-    expect(c.duration_weeks).toBe(8);
+    expect(c.duration_weeks).toBe(2);
     expect(Object.values(c.strategy.mix).reduce((a, b) => a + b, 0)).toBe(100);
-    expect(c.strategy.matrix).toHaveLength(4);
+    expect(c.strategy.matrix.map((b) => [b.weeks, b.focus])).toEqual([
+      ['1', WEEKLY_FOCUS['2'][0]], ['2', 'Foco em seguidores: converter quem chegou em quem acompanha.'],
+    ]);
     expect(c.account_ids).toHaveLength(2);
     expect(Object.keys(c.cadence)).toHaveLength(2);
     expect(c.moment.label).toBe('Expansão de presença');
     const cycles = await sql<{ idx: number; start_date: string; end_date: string; status: string }>(
       `select idx, start_date::text, end_date::text, status from campaign_cycles where campaign_id='${c.id}' order by idx`);
-    expect(cycles.map((x) => x.idx)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(cycles.map((x) => x.idx)).toEqual([1, 2]);
     expect(cycles[0].start_date).toBe(c.start_date);
     expect(new Date(`${cycles[0].start_date}T12:00:00`).getDay()).toBe(1); // segunda-feira
-    for (let i = 1; i < cycles.length; i++) {
-      const gap = (new Date(cycles[i].start_date).getTime() - new Date(cycles[i - 1].start_date).getTime()) / 86_400_000;
-      expect(gap).toBe(7);
-    }
+    expect((new Date(cycles[1].start_date).getTime() - new Date(cycles[0].start_date).getTime()) / 86_400_000).toBe(7);
 
-    await page.getByRole('button', { name: 'Fazer depois' }).click();
-    await expect(page).toHaveURL(/\/$/);
+    // Depois de ativada, o objetivo de cada semana continua editável na página da campanha.
+    await page.getByRole('link', { name: 'Editar, pausar ou encerrar esta campanha' }).click();
+    const line = page.getByTestId('campaign-weekly-line');
+    await line.getByLabel('Semana 1', { exact: true }).fill('Foco em alcance no Instagram.');
+    await line.getByRole('button', { name: 'Salvar objetivos' }).click();
+    await expect(page.getByText('Objetivos atualizados.')).toBeVisible();
+    const [after] = await sql<{ focus: string }>(`select strategy->'matrix'->0->>'focus' as focus from campaigns where id='${c.id}'`);
+    expect(after.focus).toBe('Foco em alcance no Instagram.');
   });
 
-  test('ajuste por texto + edição manual + duração personalizada', async ({ page }) => {
+  test('pedir outra proposta reenvia o pedido da pessoa; duração personalizada', async ({ page }) => {
     const calls = await mockCampaignAI(page);
     await seedAccounts();
-    await goToStrategy(page);
-    await page.getByRole('button', { name: 'Ajustar' }).click();
-    await page.getByRole('button', { name: '“Quero aumentar autoridade.”' }).click();
-    await page.getByRole('button', { name: 'Reorganizar' }).click();
-    await expect(page.getByTestId('strategy-rationale')).toContainText('Aumentei autoridade');
-    expect(calls.strategy.at(-1)).toMatchObject({ mode: 'adjust', instruction: 'Quero aumentar autoridade.' });
-
-    // edição manual deixa a soma ≠ 100 → aviso → ao usar, normaliza
-    await page.getByLabel('Percentual Aproximar produtos').fill('20');
-    await expect(page.getByTestId('mix-total')).toContainText('Soma: 120%');
-    await page.getByRole('button', { name: 'Usar esta estratégia →' }).click();
+    await goToProposal(page);
+    await page.getByRole('button', { name: 'Pedir outra proposta' }).click();
+    await page.getByLabel('O que a Hive deve mudar?').fill('O foco é só o Instagram.');
+    await page.getByRole('button', { name: 'Refazer proposta' }).click();
+    await expect(page.getByTestId('moment-label')).toHaveText('Consolidação de autoridade');
+    expect(calls.moment.at(-1)).toMatchObject({ user_note: 'O foco é só o Instagram.' });
+    expect(calls.strategy.at(-1)).toMatchObject({ mode: 'recommend', user_note: 'O foco é só o Instagram.' });
 
     await page.getByTestId('weeks-custom').click();
-    await page.getByLabel('Semanas').fill('6');
-    await page.getByRole('button', { name: 'Continuar →' }).click();
+    await page.getByLabel('Semanas', { exact: true }).fill('6');
+    await expect(page.getByTestId('campaign-range')).toContainText('6 semanas');
+    await expect(page.getByLabel('Semanas 1–2', { exact: true })).toHaveValue(WEEKLY_FOCUS['4'][0]);
     await page.getByRole('button', { name: 'Ativar campanha →' }).click();
     await expect(page.getByText('Sua campanha começou.')).toBeVisible();
 
     const { id: uid } = e2eUser();
-    const [c] = await sql<{ id: string; duration_weeks: number; strategy: { mix: Record<string, number>; matrix: Array<{ weeks: string }> } }>(
+    const [c] = await sql<{ id: string; duration_weeks: number; strategy: { mix: Record<string, number>; matrix: Array<{ weeks: string; focus: string }> } }>(
       `select id, duration_weeks, strategy from campaigns where user_id='${uid}'`);
     expect(c.duration_weeks).toBe(6);
     expect(Object.values(c.strategy.mix).reduce((a, b) => a + b, 0)).toBe(100);
-    expect(c.strategy.mix.produtos).toBeGreaterThan(0);
     expect(c.strategy.matrix.map((b) => b.weeks)).toEqual(['1–2', '3–4', '5', '6']);
+    expect(c.strategy.matrix.map((b) => b.focus)).toEqual(WEEKLY_FOCUS['4']);
     expect(await sql(`select 1 from campaign_cycles where campaign_id='${c.id}'`)).toHaveLength(6);
-  });
-
-  test('ajustar a leitura do momento reenvia a observação da pessoa', async ({ page }) => {
-    const calls = await mockCampaignAI(page);
-    await page.goto('/campanhas/nova');
-    await page.getByRole('button', { name: 'Continuar →' }).click();
-    await page.getByRole('button', { name: 'Ajustar minha situação' }).click();
-    await page.getByLabel('Como você descreveria seu momento?').fill('Tenho base sólida no LinkedIn; no Instagram estou começando.');
-    await page.getByRole('button', { name: 'Atualizar leitura' }).click();
-    await expect(page.getByTestId('moment-label')).toHaveText('Consolidação de autoridade');
-    expect(calls.moment.at(-1)).toMatchObject({ user_note: 'Tenho base sólida no LinkedIn; no Instagram estou começando.' });
   });
 
   test('sem contas conectadas não deixa ativar', async ({ page }) => {
     await mockCampaignAI(page);
-    await goToStrategy(page);
-    await page.getByRole('button', { name: 'Usar estratégia recomendada →' }).click();
-    await page.getByRole('button', { name: 'Continuar →' }).click();
+    await goToProposal(page);
     await expect(page.getByText('Nenhuma conta conectada.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Ativar campanha →' })).toBeDisabled();
   });
@@ -168,11 +158,8 @@ test.describe('F2 · criação de campanha', () => {
     await page.goto('/campanhas/nova');
     await page.getByLabel('Conte para a Hive o que você pretende fazer.').fill('Ampliar minha presença como referência em liderança sistêmica.');
     await page.getByRole('button', { name: 'Continuar →' }).click();
-    await expect(page.getByTestId('moment-label')).not.toBeEmpty({ timeout: 90_000 });
-    await page.getByRole('button', { name: 'Sim, continuar →' }).click();
-    await expect(page.getByTestId('mix-bars')).toBeVisible({ timeout: 90_000 });
-    await page.getByRole('button', { name: 'Usar estratégia recomendada →' }).click();
-    await page.getByRole('button', { name: 'Continuar →' }).click();
+    await expect(page.getByTestId('weekly-line')).toBeVisible({ timeout: 150_000 });
+    await expect(page.getByLabel('Semana 1', { exact: true })).not.toBeEmpty();
     await page.getByRole('button', { name: 'Ativar campanha →' }).click();
     await expect(page.getByText('Sua campanha começou.')).toBeVisible();
     const { id: uid } = e2eUser();

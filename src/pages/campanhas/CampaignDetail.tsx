@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { MixBars } from '@/components/campaign/MixBars';
 import { StrategyMatrix } from '@/components/campaign/StrategyMatrix';
+import { WeeklyLine } from '@/components/campaign/WeeklyLine';
 import { AcjCampaignPanel } from '@/components/acj/AcjCampaignPanel';
 import { ProfilePicker } from '@/components/identity/ProfilePicker';
 import { accountApi, campaignApi, cycleApi } from '@/lib/campaignApi';
@@ -28,6 +29,7 @@ export function CampaignDetail() {
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [showMatrix, setShowMatrix] = useState(false);
   const [cadenceDraft, setCadenceDraft] = useState<Record<string, number> | null>(null);
+  const [focusDraft, setFocusDraft] = useState<string[] | null>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -63,6 +65,13 @@ export function CampaignDetail() {
     if (!nameDraft?.trim()) return;
     await patch({ name: nameDraft.trim() }, 'Nome atualizado.');
     setNameDraft(null);
+  }
+
+  const matrix = campaign.strategy?.matrix ?? [];
+  const focusLine = focusDraft ?? matrix.map((b) => b.focus ?? '');
+  async function saveFocus() {
+    await patch({ strategy: { ...campaign!.strategy!, matrix: matrix.map((b, i) => ({ ...b, focus: focusLine[i].trim() || undefined })) } }, 'Objetivos atualizados. Valem para as próximas propostas da Hive.');
+    setFocusDraft(null);
   }
 
   async function saveCadence() {
@@ -121,6 +130,15 @@ export function CampaignDetail() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
+          {matrix.length > 0 && (
+            <section className="space-y-3 rounded-2xl border bg-card p-5" data-testid="campaign-weekly-line">
+              <h2 className="font-display text-lg font-semibold">O objetivo de cada semana</h2>
+              <WeeklyLine blocks={matrix.map((b, i) => ({ weeks: b.weeks, focus: focusLine[i] }))}
+                onChange={(i, text) => setFocusDraft(focusLine.map((f, j) => (j === i ? text : f)))} />
+              {focusDraft && <Button size="sm" variant="accent" onClick={saveFocus}>Salvar objetivos</Button>}
+            </section>
+          )}
+
           {campaign.strategy && (
             <section className="space-y-4 rounded-2xl border bg-card p-5">
               <div className="flex items-center justify-between gap-2">

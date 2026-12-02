@@ -3,7 +3,7 @@ import { callGeminiJson, fetchRest } from './gemini.ts';
 import { loadBeeContext, renderBrain } from './bee-context.ts';
 import { contextBlock, emitterHasPhotos, resolveAndSnapshot, userBrandScope } from './context.ts';
 import { logUsage } from './security.ts';
-import { ProductionValidationError, publishedByBase, usableProductionProposals } from './production-novelty.ts';
+import { ProductionValidationError, publishedByBase, usableProductionProposals, weekObjective } from './production-novelty.ts';
 import { memoryText } from './memory-text.ts';
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -85,6 +85,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     'Você é a Hive em uma reunião de produção: proponha um conjunto coerente de POSTS a partir das bases já validadas, para os objetivos desta campanha e deste ciclo.',
     contextBlock(ctx), renderBrain(brain, '').slice(0,12000),
     'ESTA ETAPA É UMA PROPOSTA: nenhuma conta, data ou publicação. Plataformas e formatos são escolhidos agora; contas somente após aprovação das peças.',
+    'Quando o ciclo traz "objetivo", ele é o objetivo DESTA SEMANA na linha estratégica que o produtor aprovou: a proposta inteira serve a ele, e o summary diz como.',
     'Julgue o conjunto: quantidade compatível com o ciclo, contribuições distintas, equilíbrio de editorias, funções e formatos. Nem toda base precisa virar post agora. Uma base pode originar várias peças com contribuições diferentes.',
     'Considere carrossel quando há progressão relevante; stories para uma conversa breve e encadeada; imagem única para uma ideia concentrada. Não fique preso à imagem única. Não invente vídeo final: Reels ainda não está disponível neste pipeline.',
     'Use apenas plataformas/formatos e famílias listados. Famílias descrevem as receitas reais: M01 texto/atmosfera; M02 presença fotográfica autoral (quando pertinente, foto real aprovada); M03 relações/mapas conceituais. Varie com razão, não por sorteio. M04 depende de um convite/evento específico e não está habilitada aqui; famílias sem receita congelada não são executáveis.',
@@ -95,7 +96,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     ...(opts.stock ? ['Cada base traz "material": descobertas da Biblioteca que nenhuma peça usou ainda. Cada item usa 1 ou 2 "discovery_ids" do material da PRÓPRIA base, e nenhum outro item deste lote pode usar o mesmo id. A peça desenvolve esse material novo à luz da base. Base sem material não entra. Se o estoque não bastar para o ciclo, diga isso no summary.'] : []),
     `JSON puro: {"summary":"recomendação do conjunto e seus limites, em até 4 frases","items":[{"content_id":"uuid da base","platform":"instagram|linkedin","format":"image|carousel|story","approach":"recorte e contribuição específica","purpose":"por que esta peça/formato/família agora","editorial_slug":"slug disponível","template_family":"M01|M02|M03","architecture":"conceito|perspectiva|historia|experimento"${opts.stock ? ',"discovery_ids":["id do material da base"]' : ''}}]}`,
   ].join('\n\n');
-  const usr = JSON.stringify({ campanha: { name: campaign.name, intent: campaign.intent, strategy: campaign.strategy }, ciclo: { start: cycle.start_date, end: cycle.end_date, plan: cycle.plan },
+  const usr = JSON.stringify({ campanha: { name: campaign.name, intent: campaign.intent, strategy: campaign.strategy }, ciclo: { start: cycle.start_date, end: cycle.end_date, plan: cycle.plan, objetivo: weekObjective(campaign.strategy, cycle.idx) },
     bases: bases.map(c => ({ ...c, body: { frase:c.body?.frase, texto:String(c.body?.texto??'').slice(0,opts.stock?2500:6000) }, ja_publicado: alreadySaid.get(c.id) ?? [],
       ...(opts.stock ? { material: material(c.id).map(d => ({ id: d.id, title: d.title, summary: d.summary, excerpt: d.excerpt, kind: d.kind })) } : {}) })),
     editorias: editorials, capacidades: supported, familias: families, receitas: variants.filter(v => families.includes(v.manifestacao_id)) });

@@ -15,6 +15,7 @@ export interface DraftStrategy {
   phases: Array<Record<StrategicFunction, IntensityLevel>>;
   recommended_weeks: number;
   duration_rationale: string;
+  weekly_focus?: Record<string, string[]>;
 }
 
 // Peças por semana de cada conta: a cadência configurada na Agenda ou o guia da plataforma.
@@ -34,7 +35,7 @@ export function defaultCampaignName(type: CampaignType, ownerName: string | unde
 export async function activateCampaign(p: {
   type: CampaignType; name: string; intent: string; moment: CampaignMoment; strategy: DraftStrategy;
   weeks: number; productId?: string | null; accounts: SocialAccount[]; cadence: Record<string, number>;
-  existingCount: number; today?: Date; profileId?: string | null;
+  existingCount: number; today?: Date; profileId?: string | null; focus?: string[];
 }): Promise<{ campaign: Campaign; cycles: CampaignCycle[] }> {
   const today = p.today ?? new Date();
   const start = mondayOf(today);
@@ -44,7 +45,7 @@ export async function activateCampaign(p: {
     status: 'active',
     intent: p.intent.trim() || null,
     moment: p.moment,
-    strategy: finalizeStrategy(p.strategy, p.weeks),
+    strategy: finalizeStrategy(p.strategy, p.weeks, p.focus),
     duration_weeks: p.weeks,
     start_date: toISODate(start),
     end_date: toISODate(addDays(start, p.weeks * 7 - 1)),

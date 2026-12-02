@@ -1,19 +1,18 @@
-// Nova campanha — Telas 03 a 08 do "Passo a Passo Campanha e Conteúdo".
-// Tipo+intenção → Leitura do momento → Estratégia → Duração → Definida → Ativa.
-// A Hive usa o que já sabe (histórico, contas, resultados) e não repete perguntas.
+// Nova campanha: a pessoa conta o que quer → a Hive devolve UMA proposta (leitura que
+// responde ao pedido + objetivo de cada semana) → ela ajusta e ativa.
+// Equilíbrio entre funções, jornada ACJ e contas são trabalho interno da Hive: seguem
+// sendo calculados e salvos, mas não são decisão desta tela (pedido do Marcos, 02/12).
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Loader2, Megaphone, Rocket, Sparkles, Linkedin, Instagram, Check, RotateCcw } from 'lucide-react';
+import { Loader2, Megaphone, Rocket, Check, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { WizardShell, ChoiceCard } from '@/components/campaign/WizardShell';
 import { HiveNote } from '@/components/campaign/HiveNote';
-import { MixBars } from '@/components/campaign/MixBars';
-import { StrategyMatrix } from '@/components/campaign/StrategyMatrix';
-import { AcjPlanCard } from '@/components/acj/AcjPlanCard';
+import { WeeklyLine } from '@/components/campaign/WeeklyLine';
 import { ProfilePicker } from '@/components/identity/ProfilePicker';
 import { identityApi } from '@/lib/identityApi';
 import { acjPlanApi } from '@/lib/acj/api';
@@ -21,15 +20,16 @@ import { edge } from '@/lib/edge';
 import { accountApi, campaignApi } from '@/lib/campaignApi';
 import { productApi } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
-import { normalizeMix, phasesToMatrix } from '@/lib/campaign/strategy';
+import { normalizeMix, phasesToMatrix, weeklyFocus } from '@/lib/campaign/strategy';
 import { activateCampaign, defaultCadence, defaultCampaignName, type DraftStrategy } from '@/lib/campaign/activate';
 import { buildCycleRanges, formatDay, mondayOf } from '@/lib/campaign/dates';
-import type { AcjPlanDraft, BeeProduct, Campaign, CampaignCycle, CampaignMoment, CampaignType, SocialAccount, StrategicFunction } from '@/types';
+import type { BeeProduct, Campaign, CampaignCycle, CampaignMoment, CampaignType, SocialAccount } from '@/types';
 import { useBack } from '@/lib/navigation';
 
-type Step = 'tipo' | 'momento' | 'estrategia' | 'duracao' | 'definida' | 'ativa';
-const STEPS: Step[] = ['tipo', 'momento', 'estrategia', 'duracao', 'definida', 'ativa'];
-const ADJUST_EXAMPLES = ['Quero aumentar autoridade.', 'Quero falar menos de produtos.', 'Quero aumentar minha presença pessoal.'];
+type Step = 'tipo' | 'proposta' | 'ativa';
+const STEPS: Step[] = ['tipo', 'proposta', 'ativa'];
+const DURATIONS = [1, 2, 4];
+const weeksLabel = (n: number) => (n === 1 ? '1 semana' : `${n} semanas`);
 
 export function NewCampaign() {
   const exitBack = useBack('/campanhas');       // 1º passo sem origem: Campanhas
@@ -46,22 +46,15 @@ export function NewCampaign() {
   const [existingCount, setExistingCount] = useState(0);
 
   const [moment, setMoment] = useState<CampaignMoment | null>(null);
-  const [adjustingMoment, setAdjustingMoment] = useState(false);
-  const [userNote, setUserNote] = useState('');
-
   const [strategy, setStrategy] = useState<DraftStrategy | null>(null);
   const [adjusting, setAdjusting] = useState(false);
-  const [instruction, setInstruction] = useState('');
+  const [note, setNote] = useState('');
 
-  const [weeks, setWeeks] = useState<number>(8);
+  const [weeks, setWeeks] = useState<number>(2);              // -1 = outro período
   const [customWeeks, setCustomWeeks] = useState('');
+  const [focus, setFocus] = useState<string[] | null>(null);  // objetivos editados à mão para a duração atual
   const [name, setName] = useState('');
-  const [showMatrix, setShowMatrix] = useState(false);
   const [result, setResult] = useState<{ campaign: Campaign; cycles: CampaignCycle[] } | null>(null);
-  // Plano ACJ: preparado em segundo plano na estratégia definida; aprovação é um clique SEPARADO.
-  const [acjPlan, setAcjPlan] = useState<AcjPlanDraft | null>(null);
-  const [acjState, setAcjState] = useState<'idle' | 'loading' | 'error'>('idle');
-  const [acjApproved, setAcjApproved] = useState(false);
   // Perfil de comunicação da campanha (default = padrão da marca, visível e alterável).
   const [profileId, setProfileId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('profile'));
   useEffect(() => { identityApi.profiles().then((ps) => setProfileId((cur) => cur ?? ps.find((p) => p.is_default)?.id ?? ps[0]?.id ?? null)).catch(() => {}); }, []);
@@ -74,104 +67,47 @@ export function NewCampaign() {
 
   const product = products.find((p) => p.id === productId);
   const stepNo = STEPS.indexOf(step) + 1;
-  const back = () => setStep(STEPS[Math.max(0, STEPS.indexOf(step) - 1)]);
+  const w = weeks === -1 ? Number(customWeeks) : weeks;
+  const validWeeks = Number.isInteger(w) && w >= 1 && w <= 52;
+  const pickWeeks = (n: number) => { setWeeks(n); setFocus(null); };
 
-  async function readMoment(note?: string) {
-    setBusy('momento');
+  // Leitura + estratégia numa só proposta. `change` é o que a pessoa pediu para mudar.
+  async function propose(change?: string) {
+    setBusy('proposta');
     try {
-      const r = await edge.campaignMoment({ type, intent: intent.trim() || undefined, user_note: note || undefined, profile_id: profileId ?? undefined });
-      setMoment({ ...r.moment, confirmed: false, adjust_note: note || null });
-      setAdjustingMoment(false);
-      setStep('momento');
+      const base = { type, intent: intent.trim() || undefined, user_note: change || undefined, profile_id: profileId ?? undefined };
+      const m = await edge.campaignMoment(base);
+      const s = await edge.campaignStrategy({ ...base, mode: 'recommend', moment: { label: m.moment.label, summary: m.moment.summary }, product_id: productId || undefined });
+      setMoment({ ...m.moment, confirmed: true, adjust_note: change || null });
+      setStrategy(s.strategy as DraftStrategy);
+      pickWeeks(DURATIONS.includes(s.strategy.recommended_weeks) ? s.strategy.recommended_weeks : 2);
+      if (!name) setName(defaultCampaignName(type, currentUser?.name, product?.name));
+      setAdjusting(false); setNote('');
+      setStep('proposta');
     } catch (e) {
-      toast.error(`A Hive não conseguiu ler seu momento: ${(e as Error).message.slice(0, 140)}`);
+      toast.error(`A Hive não conseguiu montar a proposta: ${(e as Error).message.slice(0, 140)}`);
     } finally { setBusy(null); }
-  }
-
-  async function recommendStrategy() {
-    if (!moment) return;
-    setBusy('estrategia');
-    try {
-      const r = await edge.campaignStrategy({
-        mode: 'recommend', type, intent: intent.trim() || undefined, profile_id: profileId ?? undefined,
-        moment: { label: moment.label, summary: moment.summary }, user_note: moment.adjust_note ?? undefined,
-        product_id: productId || undefined,
-      });
-      setStrategy(r.strategy as DraftStrategy);
-      setWeeks(r.strategy.recommended_weeks);
-      setMoment({ ...moment, confirmed: true });
-      setAdjusting(false);
-      setStep('estrategia');
-    } catch (e) {
-      toast.error(`Falha ao montar a estratégia: ${(e as Error).message.slice(0, 140)}`);
-    } finally { setBusy(null); }
-  }
-
-  async function adjustStrategy(text: string) {
-    if (!strategy || !text.trim()) return;
-    setBusy('ajuste');
-    try {
-      const r = await edge.campaignStrategy({
-        mode: 'adjust', type, intent: intent.trim() || undefined, profile_id: profileId ?? undefined,
-        moment: moment ? { label: moment.label, summary: moment.summary } : undefined,
-        current_mix: normalizeMix(strategy.mix), instruction: text.trim(), product_id: productId || undefined,
-      });
-      setStrategy(r.strategy as DraftStrategy);
-      setInstruction('');
-      toast.success('A Hive reorganizou a proposta.');
-    } catch (e) {
-      toast.error(`Falha ao ajustar: ${(e as Error).message.slice(0, 140)}`);
-    } finally { setBusy(null); }
-  }
-
-  function editPct(f: StrategicFunction, v: number) {
-    if (!strategy) return;
-    setStrategy({ ...strategy, mix: { ...strategy.mix, [f]: v } });
-  }
-
-  function useStrategy() {
-    if (!strategy) return;
-    setStrategy({ ...strategy, mix: normalizeMix(strategy.mix) });
-    setStep('duracao');
-  }
-
-  function goDefined() {
-    const w = weeks === -1 ? Number(customWeeks) : weeks;
-    if (!Number.isFinite(w) || w < 1 || w > 52) { toast.error('Informe um período entre 1 e 52 semanas.'); return; }
-    setWeeks(w);
-    if (!name) setName(defaultCampaignName(type, currentUser?.name, product?.name));
-    setStep('definida');
-    void prepareAcj(w);
-  }
-
-  async function prepareAcj(w: number) {
-    if (!strategy) return;
-    setAcjState('loading'); setAcjApproved(false);
-    try {
-      const r = await edge.acjCampaignPlan({
-        adoption: 'native',
-        draft: { profile_id: profileId, name: name || undefined, type, intent: intent.trim() || undefined, moment: moment ? { label: moment.label, summary: moment.summary } : null,
-          strategy: { mix: normalizeMix(strategy.mix), rationale: strategy.rationale, phases: strategy.phases }, weeks: w, product_id: productId || null },
-      });
-      setAcjPlan(r.plan); setAcjState('idle');
-    } catch {
-      setAcjState('error');
-    }
   }
 
   async function activate() {
     if (!strategy || !moment) return;
+    if (!validWeeks) { toast.error('Informe um período entre 1 e 52 semanas.'); return; }
     if (accounts.length === 0) { toast.error('Conecte ao menos uma conta antes de ativar (Configurações › Contas).'); return; }
     setBusy('ativar');
     try {
+      const mix = normalizeMix(strategy.mix);
       const r = await activateCampaign({
-        type, name: name || defaultCampaignName(type, currentUser?.name, product?.name), intent, moment, strategy, weeks,
+        type, name: name || defaultCampaignName(type, currentUser?.name, product?.name), intent, moment, strategy: { ...strategy, mix }, weeks: w,
         productId: productId || null, accounts, cadence: defaultCadence(accounts, settings?.distribution_prefs), existingCount, profileId,
+        focus: focus ?? undefined,
       });
-      if (acjPlan) {
-        // Sem travar a ativação: se falhar, o plano pode ser gerado no detalhe da campanha.
-        await acjPlanApi.create(r.campaign.id, acjPlan, { approve: acjApproved }).catch((e) => toast.error(`Plano ACJ não foi salvo: ${(e as Error).message.slice(0, 120)}`));
-      }
+      // Jornada ACJ: salva como recomendação antes de liberar o 1º ciclo (o planejamento já a encontra).
+      // A aprovação continua sendo uma decisão separada, no detalhe da campanha; se falhar aqui, é gerada lá.
+      await edge.acjCampaignPlan({
+        adoption: 'native',
+        draft: { profile_id: profileId, name: r.campaign.name, type, intent: intent.trim() || undefined, moment: { label: moment.label, summary: moment.summary },
+          strategy: { mix, rationale: strategy.rationale, phases: strategy.phases }, weeks: w, product_id: productId || null },
+      }).then((p) => acjPlanApi.create(r.campaign.id, p.plan)).catch(() => {});
       setResult(r);
       setStep('ativa');
     } catch (e) {
@@ -180,9 +116,9 @@ export function NewCampaign() {
   }
 
   const range = useMemo(() => {
-    const r = buildCycleRanges(mondayOf(new Date()), Math.max(1, weeks));
+    const r = buildCycleRanges(mondayOf(new Date()), validWeeks ? w : 1);
     return r.length ? `${formatDay(r[0].start_date)} a ${formatDay(r[r.length - 1].end_date)}` : '';
-  }, [weeks]);
+  }, [w, validWeeks]);
 
   // ============================== TELAS ==============================
   if (step === 'tipo') {
@@ -190,8 +126,8 @@ export function NewCampaign() {
       <WizardShell step={stepNo} total={STEPS.length} eyebrow="Nova campanha" title="Que tipo de campanha você quer criar?"
         onBack={exitBack.go}
         footer={(
-          <Button variant="accent" size="lg" onClick={() => readMoment()} disabled={busy === 'momento' || (type === 'vendas' && !productId && products.length > 0)}>
-            {busy === 'momento' ? <><Loader2 className="h-4 w-4 animate-spin" /> A Hive está lendo seu momento…</> : 'Continuar →'}
+          <Button variant="accent" size="lg" onClick={() => propose()} disabled={busy === 'proposta' || (type === 'vendas' && !productId && products.length > 0)}>
+            {busy === 'proposta' ? <><Loader2 className="h-4 w-4 animate-spin" /> A Hive está montando a proposta…</> : 'Continuar →'}
           </Button>
         )}>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -220,176 +156,78 @@ export function NewCampaign() {
     );
   }
 
-  if (step === 'momento' && moment) {
+  if (step === 'proposta' && moment && strategy) {
+    const labels = phasesToMatrix(strategy.phases, validWeeks ? w : 1).map((b) => b.weeks);
+    const line = focus ?? weeklyFocus(strategy, validWeeks ? w : 1);
+    const rec = strategy.recommended_weeks;
     return (
-      <WizardShell step={stepNo} total={STEPS.length} eyebrow="Antes de começarmos…" onBack={back}
-        title="Este é o momento que identifico na sua presença digital."
-        footer={!adjustingMoment ? (
+      <WizardShell step={stepNo} total={STEPS.length} eyebrow="Proposta da Hive" onBack={() => setStep('tipo')}
+        title="Esta é a proposta para a sua campanha."
+        subtitle="Ajuste o que quiser. O objetivo de cada semana pode ser mudado depois, na página da campanha."
+        footer={(
           <>
-            <Button variant="accent" size="lg" onClick={recommendStrategy} disabled={busy === 'estrategia'}>
-              {busy === 'estrategia' ? <><Loader2 className="h-4 w-4 animate-spin" /> Montando a estratégia…</> : 'Sim, continuar →'}
+            <Button variant="accent" size="lg" onClick={activate} disabled={!!busy || accounts.length === 0 || !validWeeks}>
+              {busy === 'ativar' ? <><Loader2 className="h-4 w-4 animate-spin" /> Ativando…</> : 'Ativar campanha →'}
             </Button>
-            <Button variant="ghost" onClick={() => setAdjustingMoment(true)}>Ajustar minha situação</Button>
+            {!adjusting && <Button variant="ghost" onClick={() => setAdjusting(true)}>Pedir outra proposta</Button>}
           </>
-        ) : undefined}>
-        <div className="rounded-2xl border bg-card p-6">
-          <p className="font-display text-2xl font-bold uppercase tracking-wide text-accent" data-testid="moment-label">{moment.label}</p>
-          <p className="mt-3 leading-relaxed">{moment.summary}</p>
+        )}>
+        <section className="rounded-2xl border bg-card p-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Leitura da Hive · <span data-testid="moment-label">{moment.label}</span></p>
+          <p className="mt-2 leading-relaxed" data-testid="moment-summary">{moment.summary}</p>
           {moment.signals && moment.signals.length > 0 && (
-            <ul className="mt-4 space-y-1 text-sm text-muted-foreground">
+            <ul className="mt-3 space-y-1 text-sm text-muted-foreground">
               {moment.signals.map((s) => <li key={s} className="flex gap-2"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />{s}</li>)}
             </ul>
           )}
-        </div>
-        {!adjustingMoment ? (
-          <p className="text-base font-medium">Essa leitura representa seu momento atual?</p>
-        ) : (
-          <div className="space-y-3 rounded-xl border p-4">
-            <Label htmlFor="note">Como você descreveria seu momento?</Label>
-            <Textarea id="note" rows={3} value={userNote} onChange={(e) => setUserNote(e.target.value)}
-              placeholder="Ex.: já tenho uma base sólida no LinkedIn, mas no Instagram estou começando agora." />
-            <div className="flex gap-2">
-              <Button variant="accent" onClick={() => readMoment(userNote)} disabled={!userNote.trim() || busy === 'momento'}>
-                {busy === 'momento' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Atualizar leitura
-              </Button>
-              <Button variant="ghost" onClick={() => setAdjustingMoment(false)}>Cancelar</Button>
-            </div>
-          </div>
-        )}
-      </WizardShell>
-    );
-  }
+        </section>
 
-  if (step === 'estrategia' && strategy) {
-    return (
-      <WizardShell step={stepNo} total={STEPS.length} eyebrow="Estratégia recomendada" onBack={back}
-        title="Para seu momento atual, recomendo este equilíbrio:"
-        footer={(
-          <>
-            <Button variant="accent" size="lg" onClick={useStrategy}>{adjusting ? 'Usar esta estratégia →' : 'Usar estratégia recomendada →'}</Button>
-            {!adjusting && <Button variant="ghost" onClick={() => setAdjusting(true)}>Ajustar</Button>}
-          </>
-        )}>
-        <div className="rounded-2xl border bg-card p-6">
-          <MixBars mix={strategy.mix} editable={adjusting} onChange={editPct} />
-        </div>
-        <div className="space-y-1">
-          <p className="text-sm font-semibold">Por que esta estratégia?</p>
-          <p className="text-sm leading-relaxed text-muted-foreground" data-testid="strategy-rationale">{strategy.rationale}</p>
-        </div>
         {adjusting && (
           <div className="space-y-3 rounded-xl border p-4" data-testid="adjust-panel">
-            <p className="text-sm text-muted-foreground">Altere os percentuais acima ou simplesmente diga o que quer:</p>
-            <div className="flex flex-wrap gap-2">
-              {ADJUST_EXAMPLES.map((ex) => (
-                <button key={ex} type="button" onClick={() => setInstruction(ex)}
-                  className="rounded-full border px-3 py-1 text-xs hover:border-accent hover:bg-accent/5">“{ex}”</button>
-              ))}
-            </div>
+            <Label htmlFor="note">O que a Hive deve mudar?</Label>
+            <Textarea id="note" rows={3} value={note} onChange={(e) => setNote(e.target.value)}
+              placeholder="Ex.: o foco é só o Instagram; quero começar por narrativas visuais e deixar autoridade para depois." />
             <div className="flex gap-2">
-              <Input aria-label="Pedido de ajuste" value={instruction} onChange={(e) => setInstruction(e.target.value)}
-                placeholder="Diga à Hive o que mudar…" onKeyDown={(e) => { if (e.key === 'Enter') void adjustStrategy(instruction); }} />
-              <Button variant="accent" onClick={() => adjustStrategy(instruction)} disabled={!instruction.trim() || busy === 'ajuste'}>
-                {busy === 'ajuste' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Reorganizar
+              <Button variant="accent" onClick={() => propose(note.trim())} disabled={!note.trim() || busy === 'proposta'}>
+                {busy === 'proposta' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Refazer proposta
               </Button>
+              <Button variant="ghost" onClick={() => setAdjusting(false)}>Cancelar</Button>
             </div>
           </div>
         )}
-      </WizardShell>
-    );
-  }
 
-  if (step === 'duracao' && strategy) {
-    const options = [4, 8, 12];
-    const rec = strategy.recommended_weeks;
-    return (
-      <WizardShell step={stepNo} total={STEPS.length} eyebrow="Duração" onBack={back}
-        title="Por quanto tempo vamos trabalhar esta estratégia?"
-        footer={<Button variant="accent" size="lg" onClick={goDefined}>Continuar →</Button>}>
-        <HiveNote>
-          <p className="font-semibold">{rec} semanas</p>
-          <p className="text-muted-foreground">{strategy.duration_rationale}</p>
-        </HiveNote>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {options.map((w) => (
-            <ChoiceCard key={w} testId={`weeks-${w}`} selected={weeks === w} onClick={() => setWeeks(w)}
-              title={`${w} semanas`} badge={w === rec ? 'Recomendado' : undefined} />
-          ))}
-        </div>
-        <div className="flex items-center gap-3">
-          <ChoiceCard testId="weeks-custom" selected={weeks === -1} onClick={() => setWeeks(-1)} title="Outro período" />
+        <section className="space-y-3">
+          <h2 className="font-display text-lg font-semibold">Duração</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {DURATIONS.map((n) => (
+              <ChoiceCard key={n} testId={`weeks-${n}`} selected={weeks === n} onClick={() => pickWeeks(n)}
+                title={weeksLabel(n)} badge={n === rec ? 'Recomendado' : undefined} />
+            ))}
+            <ChoiceCard testId="weeks-custom" selected={weeks === -1} onClick={() => pickWeeks(-1)} title="Outro período" />
+          </div>
           {weeks === -1 && (
             <div className="flex items-center gap-2">
-              <Input aria-label="Semanas" type="number" min={1} max={52} className="w-24" value={customWeeks} onChange={(e) => setCustomWeeks(e.target.value)} />
+              <Input aria-label="Semanas" type="number" min={1} max={52} className="w-24" value={customWeeks} onChange={(e) => { setCustomWeeks(e.target.value); setFocus(null); }} />
               <span className="text-sm text-muted-foreground">semanas</span>
             </div>
           )}
-        </div>
-      </WizardShell>
-    );
-  }
-
-  if (step === 'definida' && strategy) {
-    return (
-      <WizardShell step={stepNo} total={STEPS.length} eyebrow="Estratégia definida" onBack={back}
-        title="Estratégia definida. Agora vamos transformar isso em conteúdo."
-        subtitle={`A Hive vai distribuir sua estratégia ao longo das próximas ${weeks} semanas e ajustar o plano conforme aprender com os resultados.`}
-        footer={(
-          <>
-            <Button variant="accent" size="lg" onClick={activate} disabled={busy === 'ativar' || accounts.length === 0}>
-              {busy === 'ativar' ? <><Loader2 className="h-4 w-4 animate-spin" /> Ativando…</> : 'Ativar campanha →'}
-            </Button>
-            <Button variant="ghost" onClick={() => setShowMatrix((v) => !v)}>{showMatrix ? 'Ocultar estratégia' : 'Ver estratégia'}</Button>
-          </>
-        )}>
-        <div className="grid gap-4 rounded-2xl border bg-card p-5 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="cname">Nome da campanha</Label>
-            <Input id="cname" value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className="space-y-1">
-            <p className="text-sm font-medium">Período</p>
-            <p className="text-sm text-muted-foreground" data-testid="campaign-range">{range} · {weeks} semanas</p>
-          </div>
-          <div className="space-y-1 sm:col-span-2">
-            <p className="text-sm font-medium">Contas</p>
-            {accounts.length === 0 ? (
-              <p className="text-sm text-amber-600">Nenhuma conta conectada. <Link to="/configuracoes" className="underline">Conecte em Configurações › Contas</Link> para ativar.</p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {accounts.map((a) => (
-                  <span key={a.id} className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs">
-                    {a.platform === 'linkedin' ? <Linkedin className="h-3.5 w-3.5 text-[#0A66C2]" /> : <Instagram className="h-3.5 w-3.5 text-[#E1306C]" />}
-                    {a.label}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-        <section className="space-y-3 rounded-2xl border bg-card p-5" data-testid="wizard-acj">
-          <div>
-            <p className="font-display text-base font-semibold">Esta campanha também possui uma arquitetura relacional</p>
-            <p className="text-xs text-muted-foreground">A estratégia diz o que a campanha precisa produzir; a ACJ diz que movimentos a jornada precisa. A Hive recalibra conforme aprende.</p>
-          </div>
-          {acjState === 'loading' && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> A Hive está desenhando a jornada relacional…</p>}
-          {acjState === 'error' && (
-            <p className="text-sm text-amber-600">Não consegui preparar o plano ACJ agora. <button type="button" className="underline" onClick={() => prepareAcj(weeks)}>Tentar de novo</button> — ou gere depois no detalhe da campanha.</p>
-          )}
-          {acjPlan && acjState !== 'loading' && (
-            <AcjPlanCard plan={acjPlan} status={acjApproved ? 'approved' : 'recommended'}
-              actions={(
-                <Button variant={acjApproved ? 'outline' : 'accent'} size="sm" onClick={() => setAcjApproved((v) => !v)} data-testid="wizard-acj-approve">
-                  {acjApproved ? <><Check className="h-4 w-4" /> Plano ACJ aprovado — desfazer</> : 'Aprovar plano ACJ'}
-                </Button>
-              )} />
-          )}
+          {validWeeks && <p className="text-sm text-muted-foreground" data-testid="campaign-range">{range} · {weeksLabel(w)}</p>}
         </section>
-        {showMatrix && (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">A Hive distribuirá os movimentos estratégicos ao longo do período:</p>
-            <StrategyMatrix matrix={phasesToMatrix(strategy.phases, weeks)} />
-          </div>
+
+        {validWeeks && (
+          <section className="space-y-3">
+            <h2 className="font-display text-lg font-semibold">O objetivo de cada semana</h2>
+            <WeeklyLine blocks={labels.map((weeks, i) => ({ weeks, focus: line[i] ?? '' }))}
+              onChange={(i, text) => setFocus(line.map((f, j) => (j === i ? text : f)))} />
+          </section>
+        )}
+
+        <div className="space-y-1">
+          <Label htmlFor="cname">Nome da campanha</Label>
+          <Input id="cname" value={name} onChange={(e) => setName(e.target.value)} className="max-w-sm" />
+        </div>
+        {accounts.length === 0 && (
+          <p className="text-sm text-amber-600">Nenhuma conta conectada. <Link to="/configuracoes" className="underline">Conecte em Configurações › Contas</Link> para ativar.</p>
         )}
       </WizardShell>
     );
@@ -411,6 +249,9 @@ export function NewCampaign() {
         <HiveNote title="Próximo passo">
           O primeiro ciclo de conteúdos já pode ser planejado. Leva cerca de 3 minutos.
         </HiveNote>
+        <p className="text-sm text-muted-foreground">
+          Mudou de ideia? <Link to={`/campanhas/${result.campaign.id}`} className="underline">Editar, pausar ou encerrar esta campanha</Link>.
+        </p>
       </WizardShell>
     );
   }

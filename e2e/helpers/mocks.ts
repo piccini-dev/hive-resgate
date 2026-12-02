@@ -38,6 +38,12 @@ const PHASES = [
   { presenca: 'medio', posicionamento: 'medio', autoridade: 'alto', relacionamento: 'medio', produtos: 'medio' },
 ];
 
+export const WEEKLY_FOCUS = {
+  '1': ['Foco em descoberta: chegar a novos líderes com a tese central.'],
+  '2': ['Foco em descoberta: chegar a novos líderes.', 'Foco em conversa: provocar respostas de quem chegou.'],
+  '4': ['Foco em descoberta.', 'Foco em identificação.', 'Foco em conversa.', 'Foco em autoridade.'],
+};
+
 export function strategyResponse(body: Record<string, unknown>) {
   const adjust = body.mode === 'adjust';
   return {
@@ -50,8 +56,9 @@ export function strategyResponse(body: Record<string, unknown>) {
         ? 'Aumentei autoridade para 35% e zerei produtos, como você pediu.'
         : 'Sua presença já possui uma base, mas ainda existe oportunidade relevante de expansão.',
       phases: PHASES,
-      recommended_weeks: 8,
-      duration_rationale: 'É um período suficiente para construir recorrência e aprender com os resultados.',
+      recommended_weeks: 2,
+      duration_rationale: 'É um período curto o bastante para testar a proposta e ajustar.',
+      weekly_focus: WEEKLY_FOCUS,
     },
   };
 }

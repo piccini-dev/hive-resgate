@@ -1,7 +1,7 @@
 // Edge function: campaign-strategy — TELAS 05/06 (estratégia recomendada + duração).
 // modo 'recommend': mix % das 5 funções + justificativa + matriz de intensidade
 //   por FASES (4 fases; o cliente mapeia pras semanas da duração escolhida) +
-//   duração recomendada.
+//   duração recomendada + linha estratégica (o objetivo de cada semana).
 // modo 'adjust': recebe o mix atual + instrução em texto livre ("quero mais
 //   autoridade", "falar menos de produtos") e reorganiza a proposta.
 // O servidor SEMPRE normaliza o mix pra inteiros que somam 100 e tem fallback
@@ -16,6 +16,7 @@ type Fn = 'presenca' | 'posicionamento' | 'autoridade' | 'relacionamento' | 'pro
 type Level = 'muito_baixo' | 'baixo' | 'medio' | 'alto';
 const FNS: Fn[] = ['presenca', 'posicionamento', 'autoridade', 'relacionamento', 'produtos'];
 const LEVELS: Level[] = ['muito_baixo', 'baixo', 'medio', 'alto'];
+const DURATIONS = [1, 2, 4];
 
 interface Input {
   mode?: 'recommend' | 'adjust';
@@ -56,6 +57,19 @@ export function normalizeMix(raw: Partial<Record<Fn, unknown>>): Record<Fn, numb
   const order = exact.map((e, i) => [e - Math.floor(e), i] as const).sort((a, b) => b[0] - a[0]);
   for (const [, i] of order) { if (rest <= 0) break; floor[i]++; rest--; }
   return Object.fromEntries(FNS.map((f, i) => [f, floor[i]])) as Record<Fn, number>;
+}
+
+// Linha estratégica: para 1, 2 e 4 semanas, uma frase por semana. Lista incompleta é descartada
+// (o cliente tem o próprio fallback).
+function sanitizeFocus(raw: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const n of DURATIONS) {
+    const list = (raw as Record<string, unknown> | null)?.[String(n)];
+    if (!Array.isArray(list) || list.length !== n) continue;
+    const texts = list.map((t) => String(t ?? '').trim().slice(0, 220));
+    if (texts.every(Boolean)) out[String(n)] = texts;
+  }
+  return out;
 }
 
 function sanitizePhases(raw: unknown): Array<Record<Fn, Level>> {
@@ -109,6 +123,8 @@ Deno.serve(async (req: Request) => {
       'Regras: percentuais inteiros somando 100. Em campanha orgânica, "produtos" costuma ficar em 5–10% (presença antes de comércio), salvo pedido explícito. Em vendas/lançamento, "produtos" sobe (20–35%) sem abandonar relacionamento e autoridade.',
       'A "matriz" descreve como a intensidade de cada função evolui em 4 FASES da campanha (início → fim), com níveis: muito_baixo, baixo, medio, alto. Deve ser coerente com o mix e ter uma progressão natural (ex.: autoridade cresce, produtos aparece mais no fim).',
       'A justificativa fala com a pessoa ("Sua presença já possui..."), 2 a 3 frases, sóbria, sem jargão. Português do Brasil.',
+      'Campanhas são CURTAS: recomende 1, 2 ou 4 semanas, a menor duração que serve ao que a pessoa pretende.',
+      '"weekly_focus" é a LINHA ESTRATÉGICA da campanha: o objetivo de CADA SEMANA, escrito para as durações de 1, 2 e 4 semanas. Cada objetivo é uma frase curta e concreta (até 140 caracteres) que começa pelo foco da semana e diz o que se quer alcançar nela. É objetivo, não conteúdo: nada de tema de post, título ou formato. As semanas progridem (uma prepara a seguinte) e respondem diretamente ao que a pessoa disse que pretende, inclusive o canal e o resultado que ela citou. Não repita a mesma frase em campanhas diferentes: parta das palavras dela.',
       ...(rctx ? ['', contextBlock(rctx, { short: true })] : []),
     ].join('\n');
 
@@ -122,16 +138,16 @@ Deno.serve(async (req: Request) => {
 
     const usr = mode === 'recommend'
       ? [ctx, '', 'Recomende a estratégia. Devolva JSON puro:',
-        '{ "mix": {"presenca":n,"posicionamento":n,"autoridade":n,"relacionamento":n,"produtos":n}, "rationale": "...", "phases": [ {"presenca":"alto",...}, {...}, {...}, {...} ], "recommended_weeks": 4|8|12, "duration_rationale": "<1 a 2 frases sobre por que essa duração>" }'].join('\n')
+        '{ "mix": {"presenca":n,"posicionamento":n,"autoridade":n,"relacionamento":n,"produtos":n}, "rationale": "...", "phases": [ {"presenca":"alto",...}, {...}, {...}, {...} ], "recommended_weeks": 1|2|4, "duration_rationale": "<1 a 2 frases sobre por que essa duração>", "weekly_focus": {"1":["..."],"2":["...","..."],"4":["...","...","...","..."]} }'].join('\n')
       : [ctx, '', `MIX ATUAL: ${JSON.stringify(input.current_mix ?? fallbackMix)}`,
         `A PESSOA PEDIU ESTE AJUSTE: "${input.instruction}"`,
         'Reorganize a proposta atendendo ao pedido e mantendo coerência com o momento. A justificativa deve mencionar o que mudou e por quê. Devolva o MESMO formato JSON:',
-        '{ "mix": {...}, "rationale": "...", "phases": [4 fases], "recommended_weeks": 4|8|12, "duration_rationale": "..." }'].join('\n');
+        '{ "mix": {...}, "rationale": "...", "phases": [4 fases], "recommended_weeks": 1|2|4, "duration_rationale": "...", "weekly_focus": {"1":[1 frase],"2":[2 frases],"4":[4 frases]} }'].join('\n');
 
-    let out: { mix?: Record<string, unknown>; rationale?: string; phases?: unknown; recommended_weeks?: number; duration_rationale?: string } = {};
+    let out: { mix?: Record<string, unknown>; rationale?: string; phases?: unknown; recommended_weeks?: number; duration_rationale?: string; weekly_focus?: unknown } = {};
     let modelUsed = 'fallback';
     try {
-      const r = await callGeminiJson<typeof out>(apiKey, sys, usr, { temperature: 0.35, maxOutputTokens: 1800 });
+      const r = await callGeminiJson<typeof out>(apiKey, sys, usr, { temperature: 0.35, maxOutputTokens: 2600 });
       out = r.data; modelUsed = r.model_used;
       logUsage({ userId, provider: 'gemini', product: 'text', model: r.model_used, tokens_input: r.usage.input, tokens_output: r.usage.output, metadata: { fn: 'campaign-strategy', mode } });
     } catch (e) {
@@ -139,7 +155,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const mix = normalizeMix(out.mix ?? (mode === 'adjust' ? input.current_mix ?? fallbackMix : fallbackMix));
-    const weeks = [4, 8, 12].includes(Number(out.recommended_weeks)) ? Number(out.recommended_weeks) : 8;
+    const weeks = DURATIONS.includes(Number(out.recommended_weeks)) ? Number(out.recommended_weeks) : 2;
     return jsonResponse({
       success: true,
       model_used: modelUsed,
@@ -148,7 +164,8 @@ Deno.serve(async (req: Request) => {
         rationale: (out.rationale ?? '').trim() || 'Recomendo priorizar descoberta e posicionamento antes de aumentar a presença comercial, mantendo autoridade e relacionamento como sustentação.',
         phases: sanitizePhases(out.phases),
         recommended_weeks: weeks,
-        duration_rationale: (out.duration_rationale ?? '').trim() || 'É um período suficiente para construir recorrência, experimentar abordagens e aprender com os resultados antes de recalibrar a estratégia.',
+        duration_rationale: (out.duration_rationale ?? '').trim() || 'É um período curto o bastante para testar a proposta e ajustar antes de seguir.',
+        weekly_focus: sanitizeFocus(out.weekly_focus),
       },
     });
   } catch (e) {

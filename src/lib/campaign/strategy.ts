@@ -1,6 +1,6 @@
 // Estratégia da campanha: mix % das 5 funções + matriz de intensidade.
 import type { CampaignStrategy, IntensityLevel, StrategicFunction, StrategyBlock, StrategyMix } from '@/types';
-import { STRATEGIC_FUNCTIONS } from '@/types';
+import { FUNCTION_LABELS, STRATEGIC_FUNCTIONS } from '@/types';
 
 // Inteiros não negativos somando exatamente 100 (maior resto). Espelha o servidor.
 export function normalizeMix(raw: Partial<Record<StrategicFunction, number>>): StrategyMix {
@@ -32,25 +32,41 @@ export function blocksForWeeks(weeks: number): Array<[number, number]> {
   return out;
 }
 
+// Com menos de 4 blocos, pega as fases proporcionalmente (início…fim).
+const phaseAt = (i: number, blocks: number, phases: number) => (blocks === 1 ? 0 : Math.round((i * (phases - 1)) / (blocks - 1)));
+
 // Mapeia as 4 fases (vindas da IA) pros blocos de semanas da duração escolhida.
 export function phasesToMatrix(phases: Array<Record<StrategicFunction, IntensityLevel>>, weeks: number): StrategyBlock[] {
   const blocks = blocksForWeeks(weeks);
-  return blocks.map(([a, b], i) => {
-    // Com menos de 4 blocos, pega as fases proporcionalmente (início…fim).
-    const phaseIdx = blocks.length === 1 ? 0 : Math.round((i * (phases.length - 1)) / (blocks.length - 1));
-    return { weeks: a === b ? `${a}` : `${a}–${b}`, levels: phases[phaseIdx] ?? phases[0] };
+  return blocks.map(([a, b], i) => ({ weeks: a === b ? `${a}` : `${a}–${b}`, levels: phases[phaseAt(i, blocks.length, phases.length)] ?? phases[0] }));
+}
+
+type Phases = Array<Record<StrategicFunction, IntensityLevel>>;
+// Linha estratégica: o objetivo de cada bloco de semanas. Usa o que a Hive escreveu para essa
+// duração; senão, o das 4 semanas; senão (função antiga ou IA fora), as funções em alta na fase.
+export function weeklyFocus(s: { phases: Phases; weekly_focus?: Record<string, string[]> }, weeks: number): string[] {
+  const blocks = blocksForWeeks(weeks);
+  const exact = s.weekly_focus?.[String(weeks)];
+  if (exact?.length === blocks.length) return exact;
+  const four = s.weekly_focus?.['4'];
+  return blocks.map((_, i) => {
+    if (four?.length === 4) return four[phaseAt(i, blocks.length, 4)];
+    const levels = s.phases[phaseAt(i, blocks.length, s.phases.length)] ?? s.phases[0] ?? {};
+    const top = STRATEGIC_FUNCTIONS.filter((f) => levels[f] === 'alto').slice(0, 2);
+    return top.length ? `Foco em ${top.map((f) => FUNCTION_LABELS[f].toLowerCase()).join(' e ')}.` : '';
   });
 }
 
 // Estratégia persistida na campanha (matriz já expandida pra duração final).
 export function finalizeStrategy(
-  s: { mix: StrategyMix; rationale: string; phases: Array<Record<StrategicFunction, IntensityLevel>>; recommended_weeks: number; duration_rationale: string },
+  s: { mix: StrategyMix; rationale: string; phases: Phases; recommended_weeks: number; duration_rationale: string; weekly_focus?: Record<string, string[]> },
   weeks: number,
+  focus: string[] = weeklyFocus(s, weeks),
 ): CampaignStrategy & { phases: typeof s.phases } {
   return {
     mix: normalizeMix(s.mix),
     rationale: s.rationale,
-    matrix: phasesToMatrix(s.phases, weeks),
+    matrix: phasesToMatrix(s.phases, weeks).map((b, i) => ({ ...b, ...(focus[i]?.trim() ? { focus: focus[i].trim() } : {}) })),
     recommended_weeks: s.recommended_weeks,
     duration_rationale: s.duration_rationale,
     phases: s.phases,

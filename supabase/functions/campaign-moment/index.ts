@@ -80,6 +80,7 @@ Deno.serve(async (req: Request) => {
     const sys = [
       `Você é a Hive, a inteligência estratégica de conteúdo da ${rctx?.brand.name ?? 'marca'}. Faz a LEITURA DO MOMENTO da presença digital de um produtor de conteúdo antes de montar uma campanha.`,
       'Baseie-se SOMENTE nos fatos fornecidos. Nunca invente números. Se os dados forem poucos, diga isso com naturalidade.',
+      'PARTA DO QUE A PESSOA DISSE QUE PRETENDE. A leitura responde a esse objetivo: o que, nos fatos, já favorece o que ela quer e o que falta para chegar lá. Não descreva o histórico em geral nem elogie volume ou consistência por si sós. Se ela citou um canal, um resultado ou um caminho (ex.: só Instagram, mais seguidores, narrativa visual), leia os fatos DESSE recorte e diga isso com as palavras dela. Sem pretensão declarada, leia o conjunto.',
       'Escreva em português do Brasil, falando diretamente com a pessoa ("você"), tom sóbrio, claro e humano — sem jargão de marketing, sem exagero.',
       'Escolha o rótulo do momento dentre estes (use exatamente o texto):',
       ...MOMENTS.map(([l, d]) => `- "${l}": ${d}`),
@@ -95,10 +96,10 @@ Deno.serve(async (req: Request) => {
       JSON.stringify(facts, null, 1),
       '',
       'Devolva JSON puro:',
-      '{ "label": "<um dos rótulos>", "summary": "<2 a 3 frases, falando com a pessoa, no estilo: Você já construiu... Seu conteúdo apresenta...>", "signals": ["<3 a 4 sinais curtos e concretos tirados dos fatos>"] }',
+      '{ "label": "<um dos rótulos>", "summary": "<2 a 3 frases, falando com a pessoa: a primeira retoma o que ela pretende; as seguintes dizem o que nos fatos favorece isso e o que ainda falta>", "signals": ["<3 a 4 sinais curtos e concretos tirados dos fatos, só os que importam para o que ela pretende>"] }',
     ].filter(Boolean).join('\n');
 
-    const { data, model_used, usage } = await callGeminiJson<{ label?: string; summary?: string; signals?: string[] }>(apiKey, sys, usr, { temperature: 0.3, maxOutputTokens: 1200 });
+    const { data, model_used, usage } = await callGeminiJson<{ label?: string; summary?: string; signals?: string[] }>(apiKey, sys, usr, { temperature: 0.5, maxOutputTokens: 1200 });
     const label = MOMENTS.some(([l]) => l === data.label) ? data.label! : (published.length < 8 ? 'Construção de base' : 'Expansão de presença');
     logUsage({ userId, provider: 'gemini', product: 'text', model: model_used, tokens_input: usage.input, tokens_output: usage.output, metadata: { fn: 'campaign-moment' } });
     return jsonResponse({
