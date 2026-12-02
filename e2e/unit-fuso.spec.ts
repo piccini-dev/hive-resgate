@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { atTime, isoToLocalInput, localInputToIso, setScheduleTimeZone, toZoned, wallTimeToInstant } from '../src/lib/schedule';
+import { atTime, isoToLocalInput, localInputToIso, setScheduleTimeZone, todayISO, toZoned, wallTimeToInstant } from '../src/lib/schedule';
 
 // Fuso da operação (Estabilização · doc 02 §9.3 · T29): o banco guarda o instante; entrada e exibição
 // usam o fuso do produtor, não o do navegador — sem deslocar o horário.
@@ -29,5 +29,14 @@ test.describe('unit · fuso da agenda', () => {
     setScheduleTimeZone('America/Sao_Paulo');
     setScheduleTimeZone('Fuso/Inexistente');
     expect(localInputToIso('2026-10-20T13:00')).toBe('2026-10-20T16:00:00.000Z');
+  });
+
+  test('"hoje" é o dia de São Paulo, não o do UTC (21h–0h)', () => {
+    const late = new Date('2026-11-29T01:55:00Z');              // sábado 28/11, 22:55 em SP
+    expect(late.toISOString().slice(0, 10)).toBe('2026-11-29');  // o bug: o dia UTC já virou
+    expect(todayISO(late, 'America/Sao_Paulo')).toBe('2026-11-28');
+    setScheduleTimeZone('America/Sao_Paulo');
+    expect(todayISO(late)).toBe('2026-11-28');
+    expect(todayISO(new Date('2026-11-29T03:00:00Z'))).toBe('2026-11-29'); // meia-noite em SP
   });
 });

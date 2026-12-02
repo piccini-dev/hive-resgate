@@ -14,11 +14,13 @@ export async function seedCampaign(opts: { weeks?: number; name?: string; accoun
   const weeks = opts.weeks ?? 8;
   const { id: userId } = e2eUser();
   const accounts = opts.accountIds ?? [];
+  // Semana de São Paulo (o app e o navegador do E2E usam esse fuso), não a do UTC da sessão SQL.
+  const spWeek = `date_trunc('week', now() at time zone 'America/Sao_Paulo')`;
   const [c] = await sql<{ id: string }>(`
     insert into campaigns (user_id, name, type, status, duration_weeks, start_date, end_date, color, account_ids, cadence,
       moment, strategy, activated_at)
     values ('${userId}', '${opts.name ?? 'Campanha E2E'}', 'organica', 'active', ${weeks},
-      date_trunc('week', now())::date, (date_trunc('week', now()) + interval '${weeks * 7 - 1} days')::date, '#10B981',
+      ${spWeek}::date, (${spWeek} + interval '${weeks * 7 - 1} days')::date, '#10B981',
       array[${accounts.map((a) => `'${a}'`).join(',')}]::uuid[],
       '${JSON.stringify(Object.fromEntries(accounts.map((a, i) => [a, opts.cadence?.[i] ?? 2])))}'::jsonb,
       '{"label":"Expansão de presença","summary":"Resumo E2E"}'::jsonb,
@@ -27,8 +29,8 @@ export async function seedCampaign(opts: { weeks?: number; name?: string; accoun
     returning id`);
   const cycles = await sql<{ id: string }>(`
     insert into campaign_cycles (campaign_id, user_id, idx, start_date, end_date, status)
-    select '${c.id}', '${userId}', g, (date_trunc('week', now()) + ((g-1)*7) * interval '1 day')::date,
-           (date_trunc('week', now()) + ((g-1)*7 + 6) * interval '1 day')::date, 'not_started'
+    select '${c.id}', '${userId}', g, (${spWeek} + ((g-1)*7) * interval '1 day')::date,
+           (${spWeek} + ((g-1)*7 + 6) * interval '1 day')::date, 'not_started'
     from generate_series(1, ${weeks}) g
     returning id`);
   const ordered = await sql<{ id: string }>(`select id from campaign_cycles where campaign_id='${c.id}' order by idx`);

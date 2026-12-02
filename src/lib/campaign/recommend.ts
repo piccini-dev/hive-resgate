@@ -2,12 +2,13 @@
 // Regras determinísticas (sem LLM): rápido, previsível e explicável.
 import { campaignApi, cycleApi } from '@/lib/campaignApi';
 import type { Campaign, CampaignCycle } from '@/types';
+import { todayISO } from '@/lib/schedule';
 
 export interface NextMove { title: string; body: string; cta: string; to: string }
 
 const ADVANCED: CampaignCycle['status'][] = ['pauta_approved', 'developing', 'producing', 'ready', 'done'];
 
-export function nextMoveFrom(campaigns: Campaign[], cycles: CampaignCycle[], today = new Date().toISOString().slice(0, 10)): NextMove {
+export function nextMoveFrom(campaigns: Campaign[], cycles: CampaignCycle[], today = todayISO()): NextMove {
   const active = campaigns.filter((c) => c.status === 'active');
   if (active.length === 0) {
     return {

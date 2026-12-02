@@ -10,9 +10,10 @@ import { edge } from '@/lib/edge';
 import { acjPlanApi } from '@/lib/acj/api';
 import { PLAN_STATUS_LABELS } from '@/lib/acj/library';
 import type { AcjCampaignPlan, Campaign } from '@/types';
+import { todayISO } from '@/lib/schedule';
 
 // Campanha que já começou (ciclos passados ou em curso) adota a ACJ tardiamente.
-export const isLateAdoption = (c: Campaign) => !!c.start_date && c.start_date < new Date().toISOString().slice(0, 10) && c.status !== 'draft';
+export const isLateAdoption = (c: Campaign) => !!c.start_date && c.start_date < todayISO() && c.status !== 'draft';
 
 export function AcjCampaignPanel({ campaign }: { campaign: Campaign }) {
   const [plans, setPlans] = useState<AcjCampaignPlan[] | null>(null);

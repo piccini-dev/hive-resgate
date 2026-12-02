@@ -17,13 +17,14 @@ import { isAvulso } from '@/lib/campaign/avulso';
 import type { BeeEditorial, Campaign, CampaignCycle, CycleStatus, Idea, SocialAccount } from '@/types';
 import { LoadError } from '@/components/shared/LoadState';
 import { useAuthStore } from '@/store/authStore';
+import { todayISO } from '@/lib/schedule';
 
 const STEP_BY_STATUS: Record<CycleStatus, number> = {
   not_started: 2, planned: 3, pauta_ready: 3, pauta_approved: 4, developing: 4, producing: 5, ready: 5, done: 5,
 };
 const ADVANCED: CycleStatus[] = ['pauta_approved', 'developing', 'producing', 'ready', 'done'];
 
-export function recommendedCycle(cycles: CampaignCycle[], today = new Date().toISOString().slice(0, 10)): CampaignCycle | undefined {
+export function recommendedCycle(cycles: CampaignCycle[], today = todayISO()): CampaignCycle | undefined {
   const current = cycles.find((c) => c.start_date <= today && today <= c.end_date);
   if (current && !ADVANCED.includes(current.status)) return current;
   return cycles.find((c) => c.start_date > today && !ADVANCED.includes(c.status)) ?? current;
@@ -50,7 +51,7 @@ export function Production() {
   const archiveFlow = !solo && (campaign?.metadata?.content_source === 'archive' || params.get('flow') === 'acervo');
   const cycle = cycles.find((c) => c.id === cycleId);
   const rec = useMemo(() => recommendedCycle(cycles), [cycles]);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
 
   const loadBase = useCallback(() => {
     setLoadError(false);

@@ -112,6 +112,10 @@ export function setScheduleTimeZone(tz?: string | null): void {
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); TZ = tz; } catch { /* fuso inválido: mantém o atual */ }
 }
 export const scheduleTimeZone = (): string => TZ;
+// "Hoje" (yyyy-MM-dd) no fuso da operação — nunca o dia UTC (21h–0h em SP já seria amanhã).
+export function todayISO(now: Date = new Date(), tz = TZ): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(now);
+}
 
 // Diferença (minutos) entre o relógio do fuso e o UTC naquele instante.
 export function tzOffsetMinutes(d: Date, tz = TZ): number {
