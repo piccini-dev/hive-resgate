@@ -3,7 +3,7 @@ import { canReviewProduction,editorialPieces,pendingProduction,productionProblem
 import { appPublicAssetUrl } from '../src/lib/hive/publicAsset';
 import type { Content,FormatCapability,PiecePlan,PostUnit,UserPost } from '../src/types';
 import { needsSequenceRender, sequenceReviewSnapshot, sequenceVisualTodo } from '../src/lib/sequence/visual-state';
-import { NarrativeOverlapError, productionCandidateText, validateNoveltyConflicts, withNovelContribution, withoutNoveltyConflicts, usableProductionProposals, scopedPostHistoryQuery, verifiedRepeatEvidence, withMemoryNeighbors, publishedByBase, weekObjective, approachBrief } from '../supabase/functions/_shared/production-novelty';
+import { NarrativeOverlapError, productionCandidateText, validateNoveltyConflicts, withNovelContribution, withoutNoveltyConflicts, usableProductionProposals, scopedPostHistoryQuery, verifiedRepeatEvidence, withMemoryNeighbors, publishedByBase, weekObjective, approachBrief, sourceBrief } from '../supabase/functions/_shared/production-novelty';
 import { finalizeStrategy, weeklyFocus } from '../src/lib/campaign/strategy';
 const bases=[{id:'base',status:'validated'}] as Content[];
 const caps=[{platform:'instagram',format:'image'},{platform:'instagram',format:'carousel'},{platform:'instagram',format:'story'},{platform:'linkedin',format:'carousel'}] as FormatCapability[];
@@ -386,4 +386,15 @@ test('linha estratégica: objetivo por semana, com fallback, e o ciclo acha o se
   expect(weekObjective(s, 6)).toBe('w4');
   expect(weekObjective(s, 5)).toBeNull();
   expect(weekObjective(null, 1)).toBeNull();
+});
+test('com material do estoque, o material é o assunto e a base vira lente; ao repetir, o texto da base sai',()=>{
+  const mother={title:'Clareza leva anos',frase:'Nomear cedo demais mata a prática.',texto:'Por anos recusamos criar uma sigla.'};
+  // Sem material (fluxo antigo), a base segue inteira como antes.
+  expect(sourceBrief(mother,'',true)).toBe('Título: Clareza leva anos\nFrase: Nomear cedo demais mata a prática.\nTexto aprovado:\nPor anos recusamos criar uma sigla.');
+  const first=sourceBrief(mother,'MATERIAL NOVO: sustentar o não saber',false);
+  expect(first.indexOf('MATERIAL NOVO')).toBe(0);
+  expect(first).toContain('a tese desta peça vem do MATERIAL');expect(first).toContain('Por anos recusamos criar uma sigla.');
+  const retry=sourceBrief(mother,'MATERIAL NOVO: sustentar o não saber',true);
+  expect(retry).toContain('NÃO podem voltar');expect(retry).toContain('Título: Clareza leva anos');
+  expect(retry).not.toContain('Por anos recusamos criar uma sigla.');
 });

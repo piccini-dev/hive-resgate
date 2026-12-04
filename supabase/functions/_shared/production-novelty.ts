@@ -38,6 +38,18 @@ export function approachBrief(approach: string | null | undefined, purpose: stri
   return `ABORDAGEM PLANEJADA (levou a um argumento já publicado; NÃO a siga): ${a}\nEscolha outro ângulo da mesma base e do material${p ? `, ainda útil para: ${p}` : ''}.`;
 }
 
+// Com material do estoque, o assunto da peça é o material e a base vira lente. Ao repetir, a
+// base encolhe para título e frase: com o texto inteiro à vista, as três tentativas recontavam
+// a tese da base, já publicada em outra peça, e a trava de repetição barrava todas.
+export function sourceBrief(mother: { title?: string | null; frase?: string | null; texto?: string | null }, material: string, retrying: boolean): string {
+  const head = `Título: ${mother.title ?? ''}\nFrase: ${mother.frase ?? ''}`;
+  if (!material) return `${head}\nTexto aprovado:\n${mother.texto ?? ''}`;
+  return [material, retrying
+    ? `BASE (só a lente; a tese, a história e os exemplos dela já foram publicados e NÃO podem voltar):\n${head}`
+    : `BASE (lente e contexto; a tese desta peça vem do MATERIAL acima, não reconte a base):\n${head}\nTexto aprovado:\n${mother.texto ?? ''}`,
+  ].join('\n\n');
+}
+
 export interface NoveltyConflict { index: number; against_id?: string; against_index?: number; reason: string }
 export function validateNoveltyConflicts(data: unknown, count: number, historyIds: string[]): NoveltyConflict[] {
   const conflicts = (data as { conflicts?: unknown })?.conflicts;

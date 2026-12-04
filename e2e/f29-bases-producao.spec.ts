@@ -309,6 +309,25 @@ test.describe('F29 · base reutilizável → proposta → post → destinos',()=
     const [plan]=await sql<{status:string;generation_error:string|null}>(`select status,generation_error from content_piece_plans where cycle_id='${f.cycle}'`);
     expect(plan).toEqual({status:'produced',generation_error:null});
   });
+  test('peça barrada por repetição: seguir sem ela tira a peça do plano e encerra a pendência',async({page})=>{
+    test.setTimeout(240000);
+    const f=await setup(),user=e2eUser(),client=await loginAs(user.email,user.password,user.id);
+    await mockProduction(page);
+    const blocked='Este texto retomou um argumento já publicado nesta marca: repete a tese da clareza. Desenvolva outro argumento, aplicação ou percurso antes de propor a peça.';
+    const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','content-type':'application/json'};
+    await page.route('**/functions/v1/sequence-script',async route=>route.fulfill(route.request().method()==='OPTIONS'?{status:200,headers:cors}:{status:422,headers:cors,body:JSON.stringify({success:false,error:blocked})}));
+    const [cycle]=await sql<{updated_at:string}>(`select updated_at from campaign_cycles where id='${f.cycle}'`);
+    const [base]=await sql<{body:object}>(`select body from contents where id='${f.base.contentId}'`);
+    expect((await client.rpc('approve_cycle_production',{p_cycle:f.cycle,p_command:crypto.randomUUID(),p_expected_updated:cycle.updated_at,p_bases:[{id:f.base.contentId,body:base.body}],p_items:[{content_id:f.base.contentId,platform:'instagram',format:'image',approach:'Clareza como antídoto à sobrecarga',purpose:'Nomear a causa da sobrecarga',template_family:'M01',editorial_slug:'diagnostico-sistemico'}],p_replace:[]})).status).toBe(200);
+    await page.goto(`/producao?campaign=${f.camp.id}&cycle=${f.cycle}`);
+    await expect(page.getByTestId('unit-status')).toHaveText('Precisa de outro argumento',{timeout:120000});
+    await page.getByTestId('drop-blocked').click();
+    await expect(page.getByTestId('production-editorial-blocked')).toHaveCount(0,{timeout:60000});
+    await expect(page.getByTestId('unwritten-piece')).toHaveCount(0);
+    await expect(page.getByTestId('production-error')).toHaveCount(0);
+    const [plan]=await sql<{status:string;post:string|null}>(`select p.status,(select u.status from user_posts u where u.id=p.post_id) post from content_piece_plans p where p.cycle_id='${f.cycle}'`);
+    expect(plan).toEqual({status:'removed',post:'archived'});
+  });
   test('roteiro concluído retoma imagens, preserva as prontas e abre revisão visual lado a lado',async({page})=>{
     test.setTimeout(240000);
     const f=await setup(),user=e2eUser(),client=await loginAs(user.email,user.password,user.id);

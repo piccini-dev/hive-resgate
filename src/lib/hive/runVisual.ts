@@ -19,6 +19,7 @@ import { ensureM01Asset, clearM01AssetCache } from './marcosImage';
 import { generateMarcosPhoto, TEXT_SPACE_TO_PLACE } from './marcosPhoto';
 import { imageDims, listMarcosPhotos } from './assetLib';
 import { generationUnavailable, leastUsedPhoto, photoUsage, requireNewImage } from './imagePolicy';
+import { fitTextToPhoto } from './photoZone';
 import { supabase } from '@/lib/supabase';
 
 // Peças renderizadas em paralelo ainda não gravaram a decisão: conta a escolha delas também.
@@ -107,7 +108,7 @@ export async function generateHiveImage(params: {
     // aprovação humana. Menor fabricação: se o texto pede prova real (ou nenhum
     // estilo foi aprovado ainda), usa uma FOTO REAL dele — nunca inventa.
     const prev = (params.previousDecision?.asset ?? null) as { url?: string; photo_generation_id?: string; espaco_texto?: string; width?: number; height?: number; origin?: string } | null;
-    let asset: { url: string; width: number | null; height: number | null; espaco_texto: string; texto_cor: string; origin: string; preComposed?: boolean };
+    let asset: { url: string; width: number | null; height: number | null; espaco_texto: string; texto_cor: string; origin: string; preComposed?: boolean; veil?: 'leve' | 'forte' };
     let photoMeta: Record<string, unknown> = {};
     const keep = params.keepAsset?.kind === 'photo' ? params.keepAsset : null;
     if (keep && !params.forceBg && !params.photoAdjust) {
@@ -120,9 +121,12 @@ export async function generateHiveImage(params: {
       photoMeta = { photo_generation_id: prev.photo_generation_id };
     } else {
       const r = await generateMarcosPhoto({ text: [params.context, text].filter(Boolean).join('\n\n'), postId: params.postId, adjustNote: params.photoAdjust });
-      if (r.status === 'generated' && r.generation.image_url) {
+      // Na produção, foto reprovada na verificação não derruba a peça: entra uma foto da biblioteca.
+      const explicit = !!(params.forceBg || params.photoAdjust);
+      const rejected = r.status === 'generated' && r.generation.auto_status === 'rejeitada';
+      if (rejected && explicit) throw new Error('A nova foto foi rejeitada na verificação de qualidade. Peça outra proposta.');
+      if (r.status === 'generated' && r.generation.image_url && !rejected) {
         const g = r.generation;
-        if (g.auto_status === 'rejeitada') throw new Error('A nova foto foi rejeitada na verificação de qualidade. Peça outra proposta.');
         const previous = params.keepAsset?.url ?? prev?.url ?? params.previousDecision?.image_ref as string | undefined;
         const references = params.forceBg || params.photoAdjust ? (await listMarcosPhotos()).map(p => p.url) : [];
         const url = requireNewImage(g.image_url, params.forceBg || params.photoAdjust ? previous : null, references);
@@ -130,8 +134,8 @@ export async function generateHiveImage(params: {
         asset = { url, width: dims.w || null, height: dims.h || null, espaco_texto: TEXT_SPACE_TO_PLACE[g.text_space] ?? 'esquerda', texto_cor: 'claro', origin: 'generated', preComposed: true };
         photoMeta = { photo_generation_id: g.id, photo_style: g.style_id, photo_variant: g.variant_id, photo_auto_status: g.auto_status, photo_attempts: r.attempts.length };
       } else {
-        if (r.status === 'generated') throw new Error('O motor fotográfico não devolveu uma imagem completa.');
-        if (params.forceBg || params.photoAdjust) throw generationUnavailable(r.status, r.reason);
+        if (r.status === 'generated' && !rejected) throw new Error('O motor fotográfico não devolveu uma imagem completa.');
+        if (r.status !== 'generated' && explicit) throw generationUnavailable(r.status, r.reason);
         const photos = await listMarcosPhotos();
         const allowed = photos.filter(p => p.is_active !== false && photoUsage(p.semantic) === 'reusable' && (r.status !== 'needs_real_photo' || ['real','real_adapted'].includes(p.origin)));
         // Sem estilo aprovado, reusa a biblioteca girando: antes caía sempre na mesma foto (allowed[0]).
@@ -145,10 +149,12 @@ export async function generateHiveImage(params: {
         const tags = (real as { semantic?: { espaco_texto?: string; texto_cor?: string } }).semantic;
         asset = { url: real.url, width: (real as { width?: number }).width ?? null, height: (real as { height?: number }).height ?? null,
           espaco_texto: (tags?.espaco_texto ?? 'esquerda') as string, texto_cor: (tags?.texto_cor ?? 'claro') as string, origin: real.origin };
-        photoMeta = { photo_origin: real.origin, reused_library: true, photo_fallback: r.status === 'needs_real_photo' ? `prova real: ${r.reason}` : 'nenhum estilo fotográfico aprovado ainda' };
+        photoMeta = { photo_origin: real.origin, reused_library: true, photo_fallback: r.status === 'generated' ? 'a foto gerada não passou na verificação de qualidade' : r.status === 'needs_real_photo' ? `prova real: ${r.reason}` : 'nenhum estilo fotográfico aprovado ainda' };
       }
     }
     if (!asset.width || !asset.height) { const dims = await imageDims(asset.url); asset.width = dims.w; asset.height = dims.h; }
+    // Cena gerada: confere na foto recortada se o espaço declarado para o texto existe.
+    if (asset.preComposed) Object.assign(asset, await fitTextToPhoto(asset.url, canvas, asset.espaco_texto));
     slide = composeM02({
       recipe, colors: design.colors, spiralUrl: design.spiralUrl,
       text, subtitle: decision.subtitle ?? null, highlight, canvas, asset,
@@ -190,6 +196,8 @@ export async function generateHiveImage(params: {
     const before = params.previousDecision as { variant?: string; arrangement?: Arrangement | null } | null | undefined;
     const arrangement = (decision as { lock_reason?: string }).lock_reason ? null
       : before?.variant === recipe.id ? before.arrangement ?? null
+      // Trocar de modelo é escolha de quem revisa: sai como na miniatura, sem sorteio.
+      : before?.variant && params.seed ? null
       : arrangementFor(recipe, params.postId);
     (decision as Record<string, unknown>).arrangement = arrangement;
     slide = composeM01({

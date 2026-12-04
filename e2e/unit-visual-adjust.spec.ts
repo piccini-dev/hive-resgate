@@ -7,6 +7,8 @@ import {photoUsage,requireNewImage,generationUnavailable,leastUsedPhoto} from '.
 import {composeM01,type M01Recipe} from '../src/lib/hive/composeM01';
 import {arrangementFor,varyRecipe,sequenceVariation} from '../src/lib/hive/vary';
 import {composeSequencePage,DEFAULT_DIRECTION} from '../src/lib/hive/composeSequence';
+import {composeM02} from '../src/lib/hive/composeM02';
+import {fitTextToLuma} from '../src/lib/hive/photoZone';
 type Diagram={objects:DiagramNode[]};
 
 test('revisão assistida preserva o escopo e recusa resposta incompleta, duplicada ou com elemento protegido',()=>{
@@ -193,4 +195,20 @@ test('página de sequência: sem estilo mantém o desenho anterior; as composiç
   expect(page('margem','closing')).toEqual(page('editorial','closing'));
   expect(sequenceVariation('peca-1')).toEqual(sequenceVariation('peca-1'));
   expect(new Set(Array.from({length:30},(_,i)=>JSON.stringify(sequenceVariation('peca-'+i)))).size).toBe(6);
+});
+test('texto sobre foto: área calma mantém o lugar declarado; área movimentada leva o texto ao rodapé com painel forte',()=>{
+  const w=90,h=160,flat=(v:number)=>Float32Array.from({length:w*h},()=>v);
+  expect(fitTextToLuma(flat(.2),w,h,'esquerda')).toEqual({espaco_texto:'esquerda',veil:'leve'});
+  // Parede clara e lisa: o lugar serve, mas o texto creme precisa do painel inteiro.
+  expect(fitTextToLuma(flat(.8),w,h,'direita')).toEqual({espaco_texto:'direita',veil:'forte'});
+  // Rosto ou cena na área do texto (xadrez de claro e escuro): desce para o rodapé.
+  const busy=Float32Array.from({length:w*h},(_,i)=>((i%w)+Math.floor(i/w))%2?.85:.15);
+  expect(fitTextToLuma(busy,w,h,'esquerda')).toEqual({espaco_texto:'baixo',veil:'forte'});
+  const recipe:M01Recipe={id:'M02-B',manifestacao_id:'M02',nome:'Em relação',limites:{},layer_stack:[{role:'photo'},{role:'headline'}]};
+  const colors={creme:'#EFE8DB',azul_mp:'#1C2E4A',laranja:'#E08A3C'};
+  const slide=(veil?:'forte')=>composeM02({recipe,colors,spiralUrl:'/bee-spiral.png',text:'Ninguém chega ao essencial dizendo sim para tudo.',canvas:{w:1080,h:1920},
+    asset:{url:'https://example.test/foto.jpg',width:928,height:1152,espaco_texto:'baixo',texto_cor:'claro',origin:'generated',preComposed:true,veil}});
+  const overlay=(s:ReturnType<typeof slide>)=>(s.objects.find(o=>(o as {name?:string}).name==='overlay') as {fill:{colorStops:Array<{color:string}>}}).fill.colorStops.at(-1)!.color;
+  expect(overlay(slide())).toBe('rgba(28,46,74,0.485)');
+  expect(overlay(slide('forte'))).toBe('rgba(28,46,74,0.970)');
 });
