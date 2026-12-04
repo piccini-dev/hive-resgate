@@ -7,6 +7,7 @@ import {
   Italic, Layers, Lock, LockOpen, Minus, Move,
   Paintbrush, RotateCcw, RotateCw, Square, Trash2, Type as TypeIcon,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type * as fabric from 'fabric';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,8 +16,32 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import type { EditorApi } from './useEditor';
 import { SlotSection } from './SlotSection';
+import { loadHiveDesign } from '@/lib/hive/loadDesign';
 
 const FONTS = ['Inter', 'Plus Jakarta Sans', 'Playfair Display', 'Georgia', 'Helvetica', 'Arial'];
+
+// Paleta da marca (tokens de cor do banco), carregada uma vez: um clique em vez do seletor livre.
+const BRAND_NAMES: Record<string, string> = { azul_mp: 'Azul', creme: 'Creme', laranja: 'Laranja', branco: 'Branco', neutro_texto: 'Cinza do texto', neutro_linha: 'Cinza da linha' };
+let brandPalette: Promise<Array<{ name: string; hex: string }>> | undefined;
+function BrandSwatches({ value, onPick }: { value?: string | null; onPick: (hex: string) => void }) {
+  const [colors, setColors] = useState<Array<{ name: string; hex: string }>>([]);
+  useEffect(() => {
+    let alive = true;
+    brandPalette ??= loadHiveDesign().then(d => Object.entries(d.colors).map(([slug, hex]) => ({ name: BRAND_NAMES[slug] ?? slug, hex })));
+    brandPalette.then(c => { if (alive) setColors(c); }).catch(() => { brandPalette = undefined; });
+    return () => { alive = false; };
+  }, []);
+  if (!colors.length) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Cores da marca" data-testid="brand-swatches">
+      {colors.map(c => (
+        <button key={c.hex + c.name} type="button" title={c.name} aria-label={c.name} aria-pressed={value?.toLowerCase() === c.hex.toLowerCase()} onClick={() => onPick(c.hex)}
+          className={`h-7 w-7 rounded-md border-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${value?.toLowerCase() === c.hex.toLowerCase() ? 'border-accent ring-1 ring-accent/40' : 'border-border'}`}
+          style={{ backgroundColor: c.hex }} />
+      ))}
+    </div>
+  );
+}
 
 // Helper: nome amigavel pro tipo
 function prettyType(t?: string): string {
@@ -211,6 +236,7 @@ export function PropertiesPanel({ api, templateMode = false }: { api: EditorApi;
               />
             </div>
           </div>
+          <BrandSwatches value={typeof tb.fill === 'string' ? tb.fill : null} onPick={(fill) => api.updateActive({ fill })} />
 
           <div className="space-y-1">
             <Label className="text-[11px]">Espaço entre linhas</Label>
@@ -268,6 +294,7 @@ export function PropertiesPanel({ api, templateMode = false }: { api: EditorApi;
                 value={(obj.fill as string) ?? '#000000'}
                 onChange={(e) => api.updateActive({ fill: e.target.value })}
               />
+              <BrandSwatches value={typeof obj.fill === 'string' ? obj.fill : null} onPick={(fill) => api.updateActive({ fill })} />
             </div>
           )}
 

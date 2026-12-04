@@ -77,7 +77,7 @@ export function ProductionHub(props: Props) {
   async function replanFailed() {
     // Reaproveita os recortes do último plano para que o produtor possa mudar
     // apenas os repetidos, sem reconstruir bases ou recomeçar a campanha.
-    if (!proposal && cycle.plan?.production?.batch_id) {
+    if (!stock && !proposal && cycle.plan?.production?.batch_id) {
       try {
         const existing=await planApi.byCycle(cycle.id);
         const items:ProductionItem[]=existing
@@ -116,7 +116,7 @@ export function ProductionHub(props: Props) {
     <Button variant="ghost" onClick={()=>void replanFailed()}><ArrowLeft className="h-4 w-4"/>Ver bases e proposta de produção</Button>
     <ReviewStep {...props} allowAutoProduction={view==='review'&&!!cycle.plan?.production} productionBatchId={view==='review'?cycle.plan?.production?.batch_id:undefined}
       onPreparePublication={view==='review'&&cycle.plan?.production?()=>setView('destinations'):undefined}
-      onReplan={()=>void replanFailed()}/>
+      onReplan={stock?undefined:()=>void replanFailed()}/>
   </div>;
   const available=stock?new Map([...material].map(([id,list])=>[id,list.map(d=>d.id)])):undefined;
   const errors=proposal?productionProblems(proposal.items,bases,caps,families,editorials.map(e=>e.slug),available):[];

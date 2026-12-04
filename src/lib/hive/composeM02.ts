@@ -27,6 +27,7 @@ export interface M02Asset {
   texto_cor?: string | null;      // claro (texto creme) | escuro (texto azul)
   origin?: string;
   preComposed?: boolean;          // cena já veio com espaço negativo (IA) -> sem zoom/push, véu leve
+  veil?: 'leve' | 'forte' | null; // medido na foto (photoZone): 'forte' = painel de leitura inteiro
 }
 
 export interface ComposeM02Input {
@@ -138,7 +139,7 @@ export function composeM02(input: ComposeM02Input): ComposedSlide {
 
   // 2) PAINEL de leitura (véu direcional). Diário não usa (texto vive no cartão).
   if (!isDiary) {
-    const k = pre ? 0.5 : 1; // cena da IA já tem contraste -> véu mais leve
+    const k = pre && asset?.veil !== 'forte' ? 0.5 : 1; // cena da IA com área calma e escura -> véu mais leve
     const c = (a: number) => `rgba(${isDark ? hexToRgb(creme) : darkRgb},${(a * k).toFixed(3)})`;
     const zero = `rgba(${isDark ? hexToRgb(creme) : darkRgb},0)`;
     // Painel forte na FAIXA do texto (quase sólido) fundindo pra transparente

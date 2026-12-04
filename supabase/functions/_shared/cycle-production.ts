@@ -86,6 +86,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     contextBlock(ctx), renderBrain(brain, '').slice(0,12000),
     'ESTA ETAPA É UMA PROPOSTA: nenhuma conta, data ou publicação. Plataformas e formatos são escolhidos agora; contas somente após aprovação das peças.',
     'Quando o ciclo traz "objetivo", ele é o objetivo DESTA SEMANA na linha estratégica que o produtor aprovou: a proposta inteira serve a ele, e o summary diz como.',
+    'A "intent" da campanha é a fala do produtor. Pedido explícito dele sobre plataforma, formato ou visual (ex.: "mais fotos minhas", "mais stories que posts únicos", "nada de LinkedIn") é ORDEM, não sugestão: cumpra-o na plataforma, no formato e na template_family da maioria das peças, e diga no summary como cumpriu. Em carrossel e stories, a template_family vale para a capa: M02 é capa com foto autoral.',
     'Julgue o conjunto: quantidade compatível com o ciclo, contribuições distintas, equilíbrio de editorias, funções e formatos. Nem toda base precisa virar post agora. Uma base pode originar várias peças com contribuições diferentes.',
     'Considere carrossel quando há progressão relevante; stories para uma conversa breve e encadeada; imagem única para uma ideia concentrada. Não fique preso à imagem única. Não invente vídeo final: Reels ainda não está disponível neste pipeline.',
     'Use apenas plataformas/formatos e famílias listados. Famílias descrevem as receitas reais: M01 texto/atmosfera; M02 presença fotográfica autoral (quando pertinente, foto real aprovada); M03 relações/mapas conceituais. Varie com razão, não por sorteio. M04 depende de um convite/evento específico e não está habilitada aqui; famílias sem receita congelada não são executáveis.',
@@ -104,17 +105,22 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   // de posts anteriores ele recusava sistematicamente o planejamento (422).
   // A proteção de repetição substantiva CONTINUA na escrita de image/script:
   // checkProductionRepeat compara o texto completo antes de liberar cada peça.
-  const { data, model_used, usage } = await callGeminiJson<{summary?:string;items?:Row[]}>(
-    apiKey, sys, usr, {temperature:0.4,maxOutputTokens:6000}
-  );
-  logUsage({userId,provider:'gemini',product:'text',model:model_used,tokens_input:usage.input,
-    tokens_output:usage.output,metadata:{fn:'sequence-script',action:'recommend_cycle_plan'}});
-  const items = usableProductionProposals(data.items, {
+  const choices = {
     baseIds: bases.map(b => b.id),
     formats: supported.map(c => ({platform:c.platform,format:c.format})),
     families, editorialSlugs: editorials.map(e => e.slug),
     ...(opts.stock ? { material: new Map(bases.map(c => [c.id, material(c.id).map(d => d.id as string)])) } : {}),
-  });
+  };
+  // Uma resposta com todos os itens fora das listas travava o produtor; a Hive tenta mais uma vez.
+  let data: {summary?:string;items?:Row[]} = {}, items: ReturnType<typeof usableProductionProposals> = [];
+  for (let attempt = 0; attempt < 2 && !items.length; attempt++) {
+    const r = await callGeminiJson<{summary?:string;items?:Row[]}>(apiKey, sys, attempt
+      ? usr + '\n\nATENÇÃO: a proposta anterior foi descartada inteira. content_id, platform/format, template_family, editorial_slug e discovery_ids precisam ser copiados EXATAMENTE das listas acima; cada discovery_id pertence à própria base e aparece em um único item.'
+      : usr, {temperature:0.4,maxOutputTokens:6000});
+    logUsage({userId,provider:'gemini',product:'text',model:r.model_used,tokens_input:r.usage.input,
+      tokens_output:r.usage.output,metadata:{fn:'sequence-script',action:'recommend_cycle_plan',attempt}});
+    data = r.data; items = usableProductionProposals(data.items, choices);
+  }
   if (!items.length) {
     throw new ProductionValidationError('A Hive não conseguiu propor peças válidas com os formatos e editorias disponíveis. Suas bases estão preservadas; revise a campanha e solicite uma nova proposta.');
   }

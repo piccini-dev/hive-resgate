@@ -174,12 +174,20 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
   const editorialBlocked = unfinishedPlans.filter(needsEditorialRebrief);
   const resumablePlans = unfinishedPlans.length - editorialBlocked.length;
   const retryWithOtherArgument = () => { retryBlocked.current = true; setRunNonce(n => n + 1); };
+  // Sair do plano libera o material e o passo seguinte; nada foi escrito nestas peças.
+  const dropBlocked = (drop: PiecePlan[]) => act('drop', async () => {
+    for (const plan of drop) await planApi.remove(plan, pieces.find(p => p.plan_id === plan.id));
+    RUN_ERRORS.delete(cycle.id); setRunError(null);
+    await load();
+    toast.success(drop.length === 1 ? 'Peça retirada do plano. O material dela voltou para o estoque.' : 'Peças retiradas do plano. O material delas voltou para o estoque.');
+  });
   const runAlert = runError && !progress ? <p role="alert" className="select-text rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm" data-testid="production-error">{runError}</p> : null;
   const blockedNotice = editorialBlocked.length > 0 ? <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm" role="status" data-testid="production-editorial-blocked">
     <p className="font-medium">{editorialBlocked.length === 1 ? '1 peça repetiria' : `${editorialBlocked.length} peças repetiriam`} um argumento já publicado nesta marca.</p>
-    <p className="mt-1 text-muted-foreground">A Hive pode escrever de novo por outro ângulo da mesma base. Se preferir escolher o ângulo, reformule a proposta.</p>
+    <p className="mt-1 text-muted-foreground">A Hive pode escrever de novo a partir do material novo da peça. Se ela não fizer falta, siga sem ela: as outras peças não mudam.</p>
     <div className="mt-2 flex flex-wrap gap-2">
-      <Button variant="accent" size="sm" disabled={!!progress} onClick={retryWithOtherArgument}>Tentar com outro argumento</Button>
+      <Button variant="accent" size="sm" disabled={!!progress||!!busy} onClick={retryWithOtherArgument}>Tentar com outro argumento</Button>
+      <Button variant="outline" size="sm" disabled={!!progress||!!busy} onClick={() => void dropBlocked(editorialBlocked)} data-testid="drop-blocked">{editorialBlocked.length === 1 ? 'Seguir sem esta peça' : 'Seguir sem estas peças'}</Button>
       {onReplan&&<Button variant="outline" size="sm" onClick={onReplan}>Reformular recortes <ArrowRight className="h-3 w-3" /></Button>}
     </div>
   </div> : null;
@@ -340,7 +348,10 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
                     </div>
                     {!u.approved&&stateOf(u.main)==='failed'&&<p className="text-xs text-muted-foreground">Há uma imagem que não ficou pronta. Abra a peça para ver o motivo e retomar sem refazer as demais.</p>}
                     {unwritten
-                      ? <Button size="sm" variant="outline" className="w-full" disabled={!!progress} onClick={blocked?retryWithOtherArgument:()=>setRunNonce(n=>n+1)}>{blocked?'Tentar com outro argumento':'Retomar produção'}</Button>
+                      ? <div className="flex flex-wrap gap-2">
+                          <Button size="sm" variant="outline" className="flex-1" disabled={!!progress||!!busy} onClick={blocked?retryWithOtherArgument:()=>setRunNonce(n=>n+1)}>{blocked?'Tentar com outro argumento':'Retomar produção'}</Button>
+                          {blocked&&<Button size="sm" variant="ghost" disabled={!!progress||!!busy} onClick={()=>void dropBlocked([unwritten])}>Seguir sem esta peça</Button>}
+                        </div>
                       : <Button size="sm" variant="outline" className="w-full" disabled={!canReviewProduction(u.main,plans,productionBatchId)} onClick={()=>openUnit(u)}>{u.approved?'Ver peça aprovada':stateOf(u.main)==='failed'?'Ver falha e retomar':u.main.metadata?.production_flow==='base_v2'?'Revisar peça':'Revisar propostas'} <ArrowRight className="h-3.5 w-3.5"/></Button>}
                   </div>
                   );

@@ -53,6 +53,16 @@ export function installConnectorControls(object:fabric.FabricObject,zoom:()=>num
   }
 }
 
+/** A arte fica no tamanho nativo e o zoom é CSS: sem compensar, as alças de 13 px ficam com 4 px na tela e não dá para pegá-las. */
+export function sizeHandles(o:fabric.FabricObject|null|undefined,zoom:number):void{
+  if(!o)return;const z=Math.max(zoom,.1);
+  // Em objeto pequeno (régua, marcador) a alça não pode cobrir o corpo, senão não dá para movê-lo.
+  const size=Math.min(14/z,Math.max(13,Math.max(o.getScaledWidth(),o.getScaledHeight())/5));
+  o.set({cornerSize:size,touchCornerSize:size*2,borderScaleFactor:2/z,transparentCorners:false,cornerStyle:'circle',cornerColor:'#ffffff',cornerStrokeColor:'#e8a04c'});
+  if(o.controls.mtr)o.controls.mtr.offsetY=-32/z;
+  o.setCoords();
+}
+
 /** Conectores acompanham seus círculos/rótulos quando eles são movidos. */
 export function syncCanvasConnections(canvas:fabric.Canvas,changed?:fabric.FabricObject):void{
   const objects=canvas.getObjects() as Named[];

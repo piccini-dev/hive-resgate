@@ -10,7 +10,7 @@ import * as fabric from 'fabric';
 import { FABRIC_CUSTOM_PROPS, type BeeSlotMeta } from '@/lib/templates/slots';
 import { attachSmartGuides } from './smartGuides';
 import { attachLayerPicking } from './layerPicking';
-import { installConnectorControls, normalizeEditorLines, resizeConnectorHandles, syncCanvasConnections } from './connectorControls';
+import { installConnectorControls, normalizeEditorLines, resizeConnectorHandles, sizeHandles, syncCanvasConnections } from './connectorControls';
 
 const HISTORY_LIMIT = 40;
 
@@ -206,7 +206,7 @@ export function useEditor({ width, height, background = '#FFFFFF', pickAllLayers
       });
     });
 
-    const refreshActive = () => setActiveObject(c.getActiveObject() ?? null);
+    const refreshActive = () => { const o = c.getActiveObject() ?? null; sizeHandles(o, zoomRef.current); setActiveObject(o); };
     c.on('selection:created', refreshActive);
     c.on('selection:updated', refreshActive);
     c.on('selection:cleared', () => setActiveObject(null));
@@ -618,6 +618,7 @@ export function useEditor({ width, height, background = '#FFFFFF', pickAllLayers
   }, []);
 
   useEffect(()=>{if(pickAllLayers&&fabricRef.current)resizeConnectorHandles(fabricRef.current,zoom);},[zoom,pickAllLayers,canvasEpoch]);
+  useEffect(()=>{const c=fabricRef.current;if(c){sizeHandles(c.getActiveObject(),zoom);c.requestRenderAll();}},[zoom,canvasEpoch]);
 
   const exportPng = useCallback((multiplier = 2): string | null => {
     const c = fabricRef.current;

@@ -25,6 +25,8 @@ export function SequencePageEditor({piece,units,unit,initialMode,onClose,onSaved
   const [candidate,setCandidate]=useState<UnitCandidate|null>(null);
   const [draft,setDraft]=useState<EditorSnapshot|null>(null),[beforePreview,setBeforePreview]=useState<string|null>(null);
   const [manualText,setManualText]=useState(false);
+  const [imageHint,setImageHint]=useState(false);
+  const noImage=imageKind(unit.assets?.variant as string|undefined)==='none';
   const [canvasReady,setCanvasReady]=useState(false);
   const capture=useRef<(()=>EditorSnapshot|null)|null>(null);
   const initial=useMemo(()=>editablePage(unit.fabric_json),[unit.fabric_json]);
@@ -77,7 +79,7 @@ export function SequencePageEditor({piece,units,unit,initialMode,onClose,onSaved
       <DialogTitle>Página {unit.position} · ajustar conteúdo</DialogTitle>
       <DialogDescription>Você altera esta página. As demais páginas e a legenda permanecem preservadas.</DialogDescription>
       <div className="flex flex-wrap items-center gap-2">
-        {([['text','Ajustar texto principal'],['image','Trocar imagem'],['part','Revisar diagrama e textos'],['all','Revisar tudo']] as const).map(([k,l])=><Button key={k} size="sm" variant={mode===k?'accent':'outline'} disabled={busy||!!candidate||(k==='part'&&(!unit.fabric_json||!hasDiagram))||(k==='image'&&(unit.layout!=='cover'||imageKind(unit.assets?.variant as string|undefined)==='none'))} onClick={()=>changeMode(k)}>{l}</Button>)}
+        {([['text','Ajustar texto principal'],['image','Trocar imagem'],['part','Revisar diagrama e textos'],['all','Revisar tudo']] as const).map(([k,l])=><Button key={k} size="sm" variant={mode===k?'accent':'outline'} disabled={busy||!!candidate||(k==='part'&&(!unit.fabric_json||!hasDiagram))||(k==='image'&&unit.layout!=='cover')} onClick={()=>{const toGallery=k==='image'&&noImage;setImageHint(toGallery);changeMode(toGallery?'visual':k);}}>{l}</Button>)}
         <Button size="sm" className="md:ml-auto" variant={mode==='visual'?'accent':'ghost'} disabled={busy||!!candidate} onClick={()=>changeMode('visual')}>Trocar formato</Button><Button size="sm" variant="ghost" disabled={busy||!!candidate} onClick={()=>changeMode('canvas')}>Editar na arte</Button>
       </div>
       {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -109,6 +111,7 @@ export function SequencePageEditor({piece,units,unit,initialMode,onClose,onSaved
         <Button disabled={busy||!(title.trim()||body.trim())||(title===(unit.title??'')&&body===(unit.body??''))} onClick={()=>void run(async()=>setCandidate(await proposeText(piece,units,{scope:'units',unitIds:[unit.id],manual:{title,body}})))}>Conferir alteração</Button></div></details>
         <div className="space-y-2 border-t pt-3"><label className="block text-sm">O que você quer melhorar?<Textarea aria-label="Pedido de ajuste desta página" placeholder="Ex.: torne este argumento mais claro, mantendo o sentido." value={instruction} onChange={e=>setInstruction(e.target.value)} disabled={busy}/></label><Button variant="outline" disabled={busy||!instruction.trim()} onClick={()=>void run(async()=>setCandidate(await proposeText(piece,units,{scope:'units',unitIds:[unit.id],instruction})))}><Sparkles className="h-4 w-4"/>Pedir sugestão à Hive</Button></div>
       </div>:<section className="space-y-3" data-testid="sequence-page-visual">
+        {imageHint&&<p role="status" className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-sm" data-testid="image-hint">O modelo atual não usa imagem. Escolha abaixo um modelo com foto ou com fundo: a Hive mostra a proposta antes de aplicar.</p>}
         <p className="text-sm">Refaça o texto e a composição desta página. Escolha um modelo para conferir a proposta completa antes de aplicar. As demais páginas e a legenda permanecem preservadas.</p>
         {hasDiagram&&<Button variant="outline" disabled={busy} onClick={()=>changeMode('part')}>Trocar só o diagrama por texto, blocos ou etapas</Button>}
         <details className="rounded-lg border p-3"><summary className="cursor-pointer text-sm font-medium">Revisar também o texto principal</summary><div className="mt-3 space-y-3">
