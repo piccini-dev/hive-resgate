@@ -73,9 +73,9 @@ test.describe('F30 · departamentos e recuperação do editor', () => {
     }, script);
     await page.goto(`/producao?campaign=${target.id}&cycle=${target.cycleIds[0]}`);
     // Estoque vivo: sem seletor de bases; a Hive escolhe o conteúdo-mãe e o material na proposta.
-    await expect(page.getByTestId('production-plan')).toContainText('1 conteúdos-mãe com material novo (2 materiais ainda não usados)');
+    await expect(page.getByTestId('production-plan')).toContainText('A Hive escolhe no seu acervo');
     await expect(page.getByTestId('campaign-base-picker')).toHaveCount(0);
-    await page.getByRole('button', {name: 'Propor produção com a Hive'}).click();
+    await page.getByRole('button', {name: 'Ver a proposta antes de criar'}).click();
     const item = page.getByTestId('production-item-stock');
     await expect(item).toContainText('Base ampla para aplicações diferentes'); await expect(item).toContainText('Material 1');
     await page.getByRole('button', {name: /Aprovar proposta e produzir/}).click();

@@ -42,7 +42,7 @@ test.describe('F13 · ACJ — fluxo', () => {
     const camp = await seedCampaign({ weeks: 8, accountIds: [acc.linkedin], cadence: [2] });
     await sql(`update campaigns set start_date = (now() - interval '14 days')::date where id='${camp.id}'`);
     await page.goto(`/campanhas/${camp.id}`);
-    const panel = page.getByTestId('acj-campaign-panel');
+    const panel = page.getByTestId('acj-campaign-panel'); await page.getByText('Estratégia e configurações', { exact: true }).click(); // o plano ACJ fica nas configurações recolhidas
     await expect(panel.getByTestId('acj-plan-empty')).toContainText('adoção tardia');
     await panel.getByRole('button', { name: /Gerar plano ACJ/ }).click();
     await expect(panel.getByTestId('acj-plan-status')).toHaveText('Aguardando aprovação');
