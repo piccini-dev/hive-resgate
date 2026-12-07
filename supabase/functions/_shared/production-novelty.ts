@@ -3,7 +3,8 @@ export class ProductionValidationError extends Error {
   readonly status = 422;
 }
 export class NarrativeOverlapError extends ProductionValidationError {
-  constructor(message = 'A Hive ainda não encontrou um desdobramento suficientemente diferente. Ajuste a abordagem ou peça outra proposta; suas bases estão preservadas.', readonly conflicts: NoveltyConflict[] = []) {
+  // against: o texto do post repetido, para a próxima tentativa saber do que se afastar.
+  constructor(message = 'A Hive ainda não encontrou um desdobramento suficientemente diferente. Ajuste a abordagem ou peça outra proposta; suas bases estão preservadas.', readonly conflicts: NoveltyConflict[] = [], readonly against = '') {
     super(message);
     this.name = 'NarrativeOverlapError';
   }
@@ -22,7 +23,8 @@ export async function withNovelContribution<T>(
     catch (e) {
       if (!(e instanceof NarrativeOverlapError)) throw e;
       lastOverlap = e;
-      feedback = 'A tentativa anterior repetiu uma contribuição já explorada. Preserve a base, o material e a editoria, mas desenvolva outro argumento, aplicação ou percurso substantivo. Trocar título, sinônimos ou formato não basta. ' + e.message;
+      feedback = 'A tentativa anterior repetiu uma contribuição já explorada. Preserve a base, o material e a editoria, mas desenvolva outro argumento, aplicação ou percurso substantivo. Trocar título, sinônimos ou formato não basta. ' + e.message
+        + (e.against ? `\n\nPOST JÁ PUBLICADO QUE A TENTATIVA REPETIU (não retome a tese, o percurso nem a conclusão dele; parta de outra pergunta do leitor):\n${e.against}` : '');
     }
   }
   // Informe a razão concreta da recusa, sem mascarar uma falha repetida.
@@ -48,6 +50,26 @@ export function sourceBrief(mother: { title?: string | null; frase?: string | nu
     ? `BASE (só a lente; a tese, a história e os exemplos dela já foram publicados e NÃO podem voltar):\n${head}`
     : `BASE (lente e contexto; a tese desta peça vem do MATERIAL acima, não reconte a base):\n${head}\nTexto aprovado:\n${mother.texto ?? ''}`,
   ].join('\n\n');
+}
+
+// A Biblioteca rende várias descobertas do mesmo conceito (uma por documento): "Organizações como
+// sistemas vivos", "Organizações como organismos vivos"... Depois que uma vira peça, as irmãs repetem.
+const FILLER = new Set(['como', 'para', 'por', 'com', 'que', 'das', 'dos', 'nas', 'nos', 'uma', 'entre', 'sobre', 'cada']);
+const titleWords = (title: string) => new Set(title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/)
+  .filter(w => w.length > 2 && !FILLER.has(w)).map(w => w.replace(/[oa]es$/, 'ao').replace(/s$/, '')));
+export function sameMaterial(a: string, b: string): boolean {
+  const x = titleWords(a), y = titleWords(b);
+  const shared = [...x].filter(w => y.has(w)).length;
+  return shared > 0 && shared / Math.min(x.size, y.size) >= 0.5;
+}
+/** Até n materiais sem quase-duplicata entre si nem de `avoid` (títulos já usados ou gastos). */
+export function distinctMaterial<T extends { title: string }>(list: readonly T[], n: number, avoid: readonly string[] = []): T[] {
+  const out: T[] = [];
+  for (const d of list) {
+    if (out.length >= n) break;
+    if (![...avoid, ...out.map(o => o.title)].some(t => sameMaterial(t, d.title))) out.push(d);
+  }
+  return out;
 }
 
 export interface NoveltyConflict { index: number; against_id?: string; against_index?: number; reason: string }
@@ -155,6 +177,7 @@ export function scopedPostHistoryQuery(
   platform: string,
   postId: string,
   profileIds: readonly string[],
+  cycleId?: string | null,
 ): string {
   if (!profileIds.length) throw new ProductionValidationError('A marca não tem perfis de comunicação válidos para conferir a produção.');
   const uuids = /^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
@@ -162,7 +185,12 @@ export function scopedPostHistoryQuery(
     throw new ProductionValidationError('Não foi possível conferir os perfis da marca para comparar os posts.');
   }
   if (!['instagram','linkedin'].includes(platform)) throw new ProductionValidationError('Plataforma não reconhecida para comparação de posts.');
-  return `/user_posts?user_id=eq.${userId}&platform=eq.${platform}&id=neq.${postId}&profile_id=in.(${profileIds.join(',')})&status=in.(draft,pending_approval,approved,scheduled,published)&select=id,platform,caption,carousel_text,metadata&order=created_at.desc&limit=60`;
+  // "Já publicado" é o que foi aprovado, programado ou publicado. Rascunho só conta dentro do mesmo
+  // ciclo (peças irmãs iguais): rascunho de ciclo abandonado barrava peças novas sem nunca ter ido ao ar.
+  const status = cycleId && uuids.test(cycleId)
+    ? `or=(status.in.(approved,scheduled,published),and(cycle_id.eq.${cycleId},status.in.(draft,pending_approval)))`
+    : 'status=in.(approved,scheduled,published)';
+  return `/user_posts?user_id=eq.${userId}&platform=eq.${platform}&id=neq.${postId}&profile_id=in.(${profileIds.join(',')})&${status}&select=id,platform,caption,carousel_text,metadata&order=created_at.desc&limit=60`;
 }
 
 // O que cada base já entregou ao leitor, para a proposta buscar outra contribuição

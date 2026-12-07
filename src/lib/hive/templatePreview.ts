@@ -4,7 +4,7 @@ import { fitTextToPhoto } from './photoZone';
 import { loadHiveDesign } from './loadDesign';
 import { composeM01, pickM01BgUrl } from './composeM01';
 import { composeM02, type M02Asset } from './composeM02';
-import { composeM03 } from './composeM03';
+import { composeM03, type DiagramContent } from './composeM03';
 import { analyzeTextZone } from './imageZone';
 import { imageKind } from '@/lib/campaign/produce';
 import { renderFabricToDataUrl } from '@/lib/templates/renderPost';
@@ -42,7 +42,7 @@ export async function visualChoices(text: string, decision: Record<string, unkno
       const own = originalAsset ? {...originalAsset,width:originalAsset.width??dims?.w,height:originalAsset.height??dims?.h,preComposed:originalAsset.origin==='generated'&&!!originalAsset.photo_generation_id} : null;
       if (own?.preComposed) Object.assign(own, await fitTextToPhoto(own.url, canvas, own.espaco_texto));
       const asset = own ?? (recipe.manifestacao_id === 'M02' ? await (standIn ??= libraryPhoto()) : null);
-      const slide = recipe.manifestacao_id === 'M03' ? composeM03({...base,diagram:decision?.diagram as {poleA?:string;poleB?:string}})
+      const slide = recipe.manifestacao_id === 'M03' ? composeM03({...base,diagram:decision?.diagram as DiagramContent})
         : recipe.manifestacao_id === 'M02' ? composeM02({...base,subtitle:decision?.subtitle as string|null,asset})
         : composeM01({...base,assets,layout:kind==='bg'?await analyzeTextZone(pickM01BgUrl(recipe,assets,text)):null});
       const url = await renderFabricToDataUrl(slide,{width:canvas.w,height:canvas.h,multiplier:.2,format:'jpeg'});

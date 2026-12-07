@@ -23,6 +23,7 @@ import { useAuthStore } from '@/store/authStore';
 import { normalizeMix, phasesToMatrix, weeklyFocus } from '@/lib/campaign/strategy';
 import { activateCampaign, defaultCadence, defaultCampaignName, type DraftStrategy } from '@/lib/campaign/activate';
 import { buildCycleRanges, formatDay, mondayOf } from '@/lib/campaign/dates';
+import { NETWORK_CHOICES, type NetworkChoice } from '@/lib/campaign/labels';
 import type { BeeProduct, Campaign, CampaignCycle, CampaignMoment, CampaignType, SocialAccount } from '@/types';
 import { useBack } from '@/lib/navigation';
 
@@ -40,6 +41,7 @@ export function NewCampaign() {
 
   const [type, setType] = useState<CampaignType>('organica');
   const [intent, setIntent] = useState('');
+  const [network, setNetwork] = useState<NetworkChoice>('auto');
   const [products, setProducts] = useState<BeeProduct[]>([]);
   const [productId, setProductId] = useState<string>('');
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
@@ -66,6 +68,8 @@ export function NewCampaign() {
   }, []);
 
   const product = products.find((p) => p.id === productId);
+  // Rede sem conta conectada: avisa já no primeiro passo, não depois de a proposta ficar pronta.
+  const noAccount = (NETWORK_CHOICES.find((c) => c.key === network)?.networks ?? []).find((n) => !accounts.some((a) => a.platform === n));
   const stepNo = STEPS.indexOf(step) + 1;
   const w = weeks === -1 ? Number(customWeeks) : weeks;
   const validWeeks = Number.isInteger(w) && w >= 1 && w <= 52;
@@ -93,12 +97,17 @@ export function NewCampaign() {
     if (!strategy || !moment) return;
     if (!validWeeks) { toast.error('Informe um período entre 1 e 52 semanas.'); return; }
     if (accounts.length === 0) { toast.error('Conecte ao menos uma conta antes de ativar (Configurações › Contas).'); return; }
+    const networks = NETWORK_CHOICES.find((c) => c.key === network)?.networks ?? [];
+    const missing = networks.find((n) => !accounts.some((a) => a.platform === n));
+    if (missing) { toast.error(`Conecte uma conta do ${missing === 'linkedin' ? 'LinkedIn' : 'Instagram'} em Configurações › Contas, ou volte e escolha outra rede.`); return; }
+    // Rede escolhida: só as contas dela entram na campanha (volume e agenda seguem a escolha).
+    const chosen = networks.length ? accounts.filter((a) => networks.some((n) => n === a.platform)) : accounts;
     setBusy('ativar');
     try {
       const mix = normalizeMix(strategy.mix);
       const r = await activateCampaign({
         type, name: name || defaultCampaignName(type, currentUser?.name, product?.name), intent, moment, strategy: { ...strategy, mix }, weeks: w,
-        productId: productId || null, accounts, cadence: defaultCadence(accounts, settings?.distribution_prefs), existingCount, profileId,
+        productId: productId || null, accounts: chosen, cadence: defaultCadence(chosen, settings?.distribution_prefs), existingCount, profileId, networks,
         focus: focus ?? undefined,
       });
       // Jornada ACJ: salva como recomendação antes de liberar o 1º ciclo (o planejamento já a encontra).
@@ -126,7 +135,7 @@ export function NewCampaign() {
       <WizardShell step={stepNo} total={STEPS.length} eyebrow="Nova campanha" title="Que tipo de campanha você quer criar?"
         onBack={exitBack.go}
         footer={(
-          <Button variant="accent" size="lg" onClick={() => propose()} disabled={busy === 'proposta' || (type === 'vendas' && !productId && products.length > 0)}>
+          <Button variant="accent" size="lg" onClick={() => propose()} disabled={busy === 'proposta' || !!noAccount || (type === 'vendas' && !productId && products.length > 0)}>
             {busy === 'proposta' ? <><Loader2 className="h-4 w-4 animate-spin" /> A Hive está montando a proposta…</> : 'Continuar →'}
           </Button>
         )}>
@@ -151,6 +160,18 @@ export function NewCampaign() {
           <Label htmlFor="intent">Conte para a Hive o que você pretende fazer.</Label>
           <Textarea id="intent" rows={4} value={intent} onChange={(e) => setIntent(e.target.value)}
             placeholder="Ex.: quero ser mais reconhecido como referência em liderança sistêmica e chegar a novos líderes." />
+        </div>
+        <div className="space-y-2" role="group" aria-labelledby="networks-label">
+          <p id="networks-label" className="text-sm font-medium leading-none">Em quais redes você quer publicar?</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {NETWORK_CHOICES.map((c) => <ChoiceCard key={c.key} testId={`network-${c.key}`} selected={network === c.key} onClick={() => setNetwork(c.key)} title={c.title}
+              description={c.key === 'auto' ? 'Ela decide a rede e o formato de cada post.' : undefined} />)}
+          </div>
+          {noAccount && (
+            <p className="text-sm text-amber-700" role="status" data-testid="network-missing">
+              Você ainda não conectou uma conta do {noAccount === 'linkedin' ? 'LinkedIn' : 'Instagram'}. <Link to="/configuracoes" className="underline">Conecte em Configurações › Contas</Link> ou escolha outra opção.
+            </p>
+          )}
         </div>
       </WizardShell>
     );

@@ -10,7 +10,7 @@ export function PublicationDefaultsPanel() {
   const [accounts,setAccounts]=useState<SocialAccount[]|null>(null),[selected,setSelected]=useState<string[]>([]),[mirror,setMirror]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(false);
   async function load(){setError(false);try{setAccounts(await accountApi.list());}catch{setError(true);}}
   useEffect(()=>{void load();},[]);
-  useEffect(()=>{if(accounts){setSelected(prefs?.default_account_ids??accounts.filter(a=>a.status==='connected').map(a=>a.id));setMirror(prefs?.mirror_accounts??true);}},[accounts,prefs?.default_account_ids,prefs?.mirror_accounts]);
+  useEffect(()=>{if(accounts){setSelected(prefs?.default_account_ids??accounts.filter(a=>a.status==='connected').map(a=>a.id));setMirror(prefs?.mirror_accounts??true);}},[!!accounts,prefs?.default_account_ids,prefs?.mirror_accounts]); // eslint-disable-line react-hooks/exhaustive-deps -- uma recarga da lista de contas não pode desfazer o que a pessoa acabou de marcar
   return <section className="space-y-3 rounded-xl border bg-card p-5" data-testid="publication-defaults">
     <h2 className="font-display text-lg font-semibold">Padrões de publicação do produtor</h2>
     <p className="text-sm text-muted-foreground">Estas contas já vêm selecionadas ao preparar novas peças compatíveis. Você pode ajustar cada peça antes de confirmar. Deixe todas desmarcadas para escolher manualmente.</p>

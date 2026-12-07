@@ -139,7 +139,7 @@ export function Production() {
         {...(solo ? { steps: ['Ideia', 'Conteúdos-base', 'Criar posts'], offset: 3 } : {})} />
       }
       <div className="mx-auto grid w-full max-w-7xl flex-1 gap-6 p-4 lg:grid-cols-[340px_1fr] lg:p-6">
-        <aside>
+        <aside className={campaign && cycle ? 'order-last lg:order-first' : undefined}>
           {solo ? (
             <section className="space-y-3 rounded-2xl border bg-card p-4" data-testid="avulso-card">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Sem campanha · conteúdo avulso</p>

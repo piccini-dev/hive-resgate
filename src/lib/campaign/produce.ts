@@ -35,7 +35,7 @@ export function seedFromDecision(vd: unknown): HiveSeed | undefined {
   if (!d?.variant) return undefined;
   return {
     variant: d.variant, manifestation: d.variant.split('-')[0], highlight: d.highlight ?? null, subtitle: d.subtitle ?? null,
-    poles: d.diagram ? {a:d.diagram.poleA,b:d.diagram.poleB} : null, image_scene_hint: '', human_presence_adds_meaning: d.variant.startsWith('M02-'), mode_reason: '', variant_reason: 're-render mesmo template',
+    poles: d.diagram ? {a:d.diagram.poleA,b:d.diagram.poleB} : null, diagram: d.diagram ?? null, image_scene_hint: '', human_presence_adds_meaning: d.variant.startsWith('M02-'), mode_reason: '', variant_reason: 're-render mesmo template',
   };
 }
 

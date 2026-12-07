@@ -178,9 +178,9 @@ test.describe('F35 · estoque vivo', () => {
     const calls = await mockStockScript(page, { content_id: f.mother.id, discovery_ids: [f.d1], version_id: f.mother.version });
     await page.goto(`/producao?campaign=${f.target.id}&cycle=${f.cycle}`);
     const plan = page.getByTestId('production-plan');
-    await expect(plan).toContainText('Você tem 1 conteúdos-mãe com material novo (2 materiais ainda não usados).');
+    await expect(plan).toContainText('Posts desta semana');
 
-    await page.getByRole('button', { name: 'Propor produção com a Hive', exact: true }).click();
+    await page.getByRole('button', { name: 'Ver a proposta antes de criar', exact: true }).click();
     const item = page.getByTestId('production-plan-item');
     await expect(item).toHaveCount(1);
     // Fora do estoque cada peça tem o seletor "Base de conhecimento"; no acervo ele dá lugar ao recorte do mãe.
@@ -212,12 +212,25 @@ test.describe('F35 · estoque vivo', () => {
     await expect(material.getByRole('listitem').filter({ hasText: 'Reunião que terminou sem decisão' })).toContainText('Ainda não usado');
   });
 
+  test('criar os posts da semana em um passo: a Hive propõe e já produz, sem tela de proposta', async ({ page }) => {
+    test.setTimeout(180000);
+    const f = await stockSetup();
+    const calls = await mockStockScript(page, { content_id: f.mother.id, discovery_ids: [f.d1], version_id: f.mother.version });
+    await page.goto(`/producao?campaign=${f.target.id}&cycle=${f.cycle}`);
+    await page.getByRole('button', { name: 'Criar os posts desta semana', exact: true }).click();
+    await expect.poll(async () => sql<{ ids: string[] }>(`select to_jsonb(discovery_ids) ids from content_piece_plans where cycle_id='${f.cycle}' and status<>'removed'`), { timeout: 60000 })
+      .toEqual([{ ids: [f.d1] }]);
+    await expect(page.getByTestId('production-plan-item')).toHaveCount(0);
+    await expect(page.getByTestId('gallery')).toBeVisible();
+    expect(calls.find((c) => c.action === 'recommend_cycle_plan')).toMatchObject({ cycle_id: f.cycle, stock: true });
+  });
+
   test('aprovar com material já usado em peça produzida é recusado (PT409) e a tela mostra a mensagem', async ({ page }) => {
     test.setTimeout(180000);
     const f = await stockSetup();
     await mockStockScript(page, { content_id: f.mother.id, discovery_ids: [f.d1], version_id: f.mother.version });
     await page.goto(`/producao?campaign=${f.target.id}&cycle=${f.cycle}`);
-    await page.getByRole('button', { name: 'Propor produção com a Hive', exact: true }).click();
+    await page.getByRole('button', { name: 'Ver a proposta antes de criar', exact: true }).click();
     await expect(page.getByTestId('production-plan-item')).toHaveCount(1);
     // Outra campanha produz uma peça com o mesmo material depois que a proposta foi aberta.
     await seedProducedPlan(f.mother.id, f.source.id, f.source.cycleIds[0], [f.d1]);

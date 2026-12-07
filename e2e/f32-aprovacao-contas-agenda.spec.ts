@@ -25,7 +25,7 @@ test.describe('F32 · aprovação, contas e distribuição diária',()=>{
   async function accounts(){const a=await seedAccounts();const b=await seed('social_accounts',{platform:'instagram',label:'@segunda-e2e',status:'connected',instagram_access_token:'tok-falso',instagram_business_account_id:'17840000000000002'});return {a:a.instagram,b};}
   async function approve(id:string){const r=await client.rpc('approve_piece',{p_post:id,p_rendered:IMG});expect(r.status).toBe(200);}
   async function legacy(title:string,account:string|null=null){const id=await seed('user_posts',{platform:'instagram',format:'image',status:'pending_approval',title,caption:'Legenda de '+title,carousel_text:{quote:title},rendered_slides:{slide1:IMG},account_id:account,metadata:{editorial_slug:'diagnostico-sistemico'}});await approve(id);return id;}
-  async function destinations(page:Page){
+  async function destinations(page:Page,approved=2){
     const acc=await accounts(),camp=await seedCampaign({weeks:1,accountIds:[acc.a,acc.b]}),cycle=camp.cycleIds[0];
     const bases=await seedValidatedContents(camp.id,cycle,[1,2].map(n=>({title:'Conhecimento amplo '+n,channels:[]})));
     const [c]=await sql<{updated_at:string}>(`select updated_at from campaign_cycles where id='${cycle}'`);
@@ -34,12 +34,25 @@ test.describe('F32 · aprovação, contas e distribuição diária',()=>{
     const plans=await sql<{id:string;position:number}>(`select id,position from content_piece_plans where cycle_id='${cycle}' order by position`),ids:string[]=[];
     for(const [i,p] of plans.entries()){
       const claim=await client.rpc<{claim:string;piece:{id:string}}>('reserve_production_piece',{p_plan:p.id});expect(claim.status).toBe(200);const id=claim.data.piece.id;ids.push(id);
-      expect((await client.rpc('save_production_progress',{p_plan:p.id,p_claim:claim.data.claim,p_done:true,p_patch:{title:'Arte aprovada '+i,caption:'Legenda distinta '+i,carousel_text:{quote:'Uma leitura própria '+i},rendered_slides:{slide1:IMG},visual_decision:{variant:'M01-A'}}})).status).toBe(200);await approve(id);
+      expect((await client.rpc('save_production_progress',{p_plan:p.id,p_claim:claim.data.claim,p_done:true,p_patch:{title:'Arte aprovada '+i,caption:'Legenda distinta '+i,carousel_text:{quote:'Uma leitura própria '+i},rendered_slides:{slide1:IMG},visual_decision:{variant:'M01-A'}}})).status).toBe(200);if(i<approved)await approve(id);
     }
     await mockProduction(page);await page.goto(`/producao?campaign=${camp.id}&cycle=${cycle}`);
-    await page.getByRole('button',{name:/Escolher contas e preparar publicação/}).click();
+    if(approved<2){page.once('dialog',d=>void d.accept());await page.getByRole('button',{name:/Continuar com as aprovadas/}).click();}
+    else await page.getByRole('button',{name:/Escolher contas e preparar publicação/}).click();
     return {acc,camp,cycle,ids};
   }
+
+  test('seguir com peça pendente: só a aprovada vai para contas e agenda; o rascunho fica guardado',async({page})=>{
+    const f=await destinations(page,1);
+    await expect(page.getByTestId('destination-piece')).toHaveCount(1);
+    await expect(page.getByTestId('destinations-standby')).toHaveText('1 peça em rascunho fica guardada para depois.');
+    await page.getByRole('button',{name:'Confirmar destinos e seguir'}).click();
+    await expect(page).toHaveURL(new RegExp(`/agenda\\?campaign=${f.camp.id}`));
+    const rows=await sql<{id:string;status:string}>(`select id,status from user_posts where cycle_id='${f.cycle}' and status<>'archived' and metadata->>'delivery_of' is null`);
+    expect(rows).toHaveLength(2);expect(rows.filter(r=>r.status==='approved').map(r=>r.id)).toEqual([f.ids[0]]);
+    expect((await sql<{status:string}>(`select status from campaign_cycles where id='${f.cycle}'`))[0].status).not.toBe('ready');
+    await expect(page.getByTestId('queue-piece')).toHaveCount(1);
+  });
 
   test('artes e contas padrão aparecem juntas; confirmação em lote retoma só a peça que falhou',async({page})=>{
     const f=await destinations(page);await expect(page.getByTestId('destination-piece')).toHaveCount(2);

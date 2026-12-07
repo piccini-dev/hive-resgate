@@ -35,7 +35,7 @@ export function defaultCampaignName(type: CampaignType, ownerName: string | unde
 export async function activateCampaign(p: {
   type: CampaignType; name: string; intent: string; moment: CampaignMoment; strategy: DraftStrategy;
   weeks: number; productId?: string | null; accounts: SocialAccount[]; cadence: Record<string, number>;
-  existingCount: number; today?: Date; profileId?: string | null; focus?: string[];
+  existingCount: number; today?: Date; profileId?: string | null; focus?: string[]; networks?: Array<'instagram' | 'linkedin'>;
 }): Promise<{ campaign: Campaign; cycles: CampaignCycle[] }> {
   const today = p.today ?? new Date();
   const start = mondayOf(today);
@@ -55,7 +55,7 @@ export async function activateCampaign(p: {
     cadence: p.cadence,
     activated_at: new Date().toISOString(),
     profile_id: p.profileId ?? null,
-    metadata: { content_source: 'archive' },
+    metadata: { content_source: 'archive', networks: p.networks ?? [] },
   });
   const cycles = await cycleApi.createMany(buildCycleRanges(start, p.weeks).map((r) => ({
     campaign_id: campaign.id,

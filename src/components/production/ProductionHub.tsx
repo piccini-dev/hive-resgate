@@ -7,12 +7,14 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { LoadError } from '@/components/shared/LoadState';
 import { baseApi } from '@/lib/campaign/bases';
+import { formatRange } from '@/lib/campaign/dates';
 import { buildCyclePlan } from '@/lib/campaign/plan';
 import { cycleApi, pieceApi } from '@/lib/campaignApi';
 import { db } from '@/lib/db';
 import { productionApi } from '@/lib/campaign/production-api';
 import { FAMILY_LABELS, pendingProduction, productionProblems, type ProductionItem, type ProductionProposal, type TemplateFamily } from '@/lib/campaign/production-plan';
 import { loadHiveDesign } from '@/lib/hive/loadDesign';
+import { todayISO } from '@/lib/schedule';
 import { planApi } from '@/lib/sequence/service';
 import { capabilities, FORMAT_LABELS } from '@/lib/sequence/service';
 import { ReviewStep } from './ReviewStep';
@@ -109,11 +111,30 @@ export function ProductionHub(props: Props) {
     }
     catch(e){toast.error((e as Error).message);}finally{setBusy(false);}
   }
+  // Caminho padrão do acervo: a Hive propõe e já produz; a revisão acontece sobre os posts prontos.
+  async function createNow() {
+    if (pending.length && !window.confirm(pending.length === 1
+      ? 'Há 1 rascunho desta semana sem aprovação. Criar novos posts arquiva esse rascunho. Continuar?'
+      : `Há ${pending.length} rascunhos desta semana sem aprovação. Criar novos posts arquiva esses rascunhos. Continuar?`)) return;
+    setBusy(true);
+    const batch = crypto.randomUUID();
+    try {
+      const planned = cycle.plan ? cycle : await cycleApi.update(cycle.id,{plan:buildCyclePlan(campaign,cycle,props.accounts)});
+      const p = await productionApi.recommend(cycle.id,true);
+      onCycleChange(await productionApi.approve(planned,batch,bases??[],p.items,pending.map(x=>x.id)));
+      setProposal(null); setView('review');
+    } catch(e) {
+      toast.error((e as Error).message);
+      const latest=await cycleApi.get(cycle.id).catch(()=>null);
+      if(latest){onCycleChange(latest);if(latest.plan?.production?.batch_id===batch)setView('review');}
+      await load();
+    } finally { setBusy(false); }
+  }
   if(failed)return <LoadError what={stock?'o estoque de conteúdos-mãe':'a proposta de produção'} onRetry={()=>void load()}/>;
   if(!bases)return <Loader2 className="m-8 h-5 w-5 animate-spin"/>;
   if(view==='destinations')return <PublicationDestinations {...props} onBack={()=>setView('review')}/>;
   if(view==='review'||view==='legacy')return <div className="space-y-4">
-    <Button variant="ghost" onClick={()=>void replanFailed()}><ArrowLeft className="h-4 w-4"/>Ver bases e proposta de produção</Button>
+    <Button variant="ghost" onClick={()=>void replanFailed()}><ArrowLeft className="h-4 w-4"/>{stock?'Voltar para a semana':'Ver bases e proposta de produção'}</Button>
     <ReviewStep {...props} allowAutoProduction={view==='review'&&!!cycle.plan?.production} productionBatchId={view==='review'?cycle.plan?.production?.batch_id:undefined}
       onPreparePublication={view==='review'&&cycle.plan?.production?()=>setView('destinations'):undefined}
       onReplan={stock?undefined:()=>void replanFailed()}/>
@@ -122,8 +143,6 @@ export function ProductionHub(props: Props) {
   const errors=proposal?productionProblems(proposal.items,bases,caps,families,editorials.map(e=>e.slug),available):[];
   const patch=(index:number,p:Partial<ProductionItem>)=>update(proposal!.items.map((item,i)=>i===index?{...item,...p}:item));
   const withMaterial=bases.filter(b=>material.get(b.id)?.length);
-  const freeCount=withMaterial.reduce((n,b)=>n+(material.get(b.id)?.length??0),0);
-  const planned=cycle.plan?.totals?.contents??0;
   const usedBy=(except:number)=>new Set((proposal?.items??[]).flatMap((p,i)=>i===except?[]:p.discovery_ids??[]));
   const firstFree=(contentId:string,except:number)=>{const used=usedBy(except);return material.get(contentId)?.find(d=>!used.has(d.id))?.id;};
   const add=()=>{
@@ -137,28 +156,41 @@ export function ProductionHub(props: Props) {
   };
   const toggleMaterial=(i:number,id:string)=>{const ids=proposal!.items[i].discovery_ids??[];patch(i,{discovery_ids:ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]});};
   const noStock=stock&&!withMaterial.length;
+  const today=todayISO(),week=cycle.start_date<=today&&today<=cycle.end_date?'desta semana':`da semana de ${formatRange(cycle.start_date,cycle.end_date)}`;
+  const created=pieces.some(p=>p.status!=='archived'&&!p.metadata?.delivery_of);
   return <div className="space-y-5" data-testid="production-plan">
-    <div><p className="text-xs uppercase tracking-wider text-muted-foreground">Criar posts · proposta de produção</p>
-      <h1 className="mt-1 font-display text-2xl font-bold">Como este conhecimento vai ganhar forma?</h1>
+    <div>{!stock&&<p className="text-xs uppercase tracking-wider text-muted-foreground">Criar posts · proposta de produção</p>}
+      <h1 className="mt-1 font-display text-2xl font-bold">{stock?`Posts ${week}`:'Como este conhecimento vai ganhar forma?'}</h1>
       <p className="mt-2 text-sm text-muted-foreground">{stock
-        ?`Você tem ${withMaterial.length} conteúdos-mãe com material novo (${freeCount} materiais ainda não usados). A Hive escolhe no seu estoque o que combina com esta campanha e propõe peças com contribuições distintas. As contas serão escolhidas depois da aprovação dos posts.`
+        ?'A Hive escolhe no seu acervo o que combina com a semana e entrega os posts prontos, com texto e imagem, para você aprovar.'
         :`Você tem ${bases.length} bases validadas. A Hive conecta esse conhecimento às necessidades da campanha e propõe peças com contribuições distintas. As contas serão escolhidas depois da aprovação dos posts.`}</p>
     </div>
-    {stock&&(noStock||freeCount<planned)&&<div role="status" className="space-y-1 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm" data-testid="stock-warning">
-      <p className="font-semibold">{noStock?'Seus conteúdos-mãe estão sem material novo.':`O estoque está curto: ${freeCount} materiais livres para ${planned} conteúdos previstos neste ciclo.`}</p>
+    {noStock&&<div role="status" className="space-y-1 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm" data-testid="stock-warning">
+      <p className="font-semibold">Seus conteúdos-mãe estão sem material novo.</p>
       <p className="text-muted-foreground">Valide os conteúdos-mãe propostos pela Hive ou aguarde a leitura da Biblioteca para ter material novo.</p>
       <Link className="inline-block font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" to="/conteudos-mae">Ver conteúdos-mãe</Link>
     </div>}
-    <details className="rounded-xl border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">{stock?`Ver os ${withMaterial.length} conteúdos-mãe com material`:`Ver as ${bases.length} bases disponíveis`}</summary>
-      <ul className="mt-3 space-y-2 text-sm">{(stock?withMaterial:bases).map(b=><li key={b.id}><b>{b.title}</b>{stock&&<span className="text-muted-foreground"> · {material.get(b.id)?.length} materiais</span>}<p className="text-muted-foreground">{b.body.frase}</p></li>)}</ul>
-    </details>
-    {pieces.some(p=>p.status!=='archived'&&!p.metadata?.delivery_of)&&<section className="space-y-2 rounded-xl border bg-card p-4">
+    {!stock&&<details className="rounded-xl border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Ver as {bases.length} bases disponíveis</summary>
+      <ul className="mt-3 space-y-2 text-sm">{bases.map(b=><li key={b.id}><b>{b.title}</b><p className="text-muted-foreground">{b.body.frase}</p></li>)}</ul>
+    </details>}
+    {created&&!stock&&<section className="space-y-2 rounded-xl border bg-card p-4">
       <p className="text-sm">{pending.length} rascunhos de posts aguardam revisão. Seus conteúdos-base estão preservados. Peças aprovadas, agendadas e publicadas permanecem no histórico.</p>
       <Button variant="outline" size="sm" onClick={()=>setView(cycle.plan?.production?'review':'legacy')}>Ver produção existente</Button>
       {cycle.plan?.production&&<Button variant="outline" size="sm" onClick={()=>setView('review')}>Retomar plano aprovado</Button>}
     </section>}
-    <div className="flex flex-wrap gap-2"><Button variant="accent" disabled={busy||!bases.length||noStock} onClick={()=>void recommend()}>{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{proposal?'Pedir outra proposta à Hive':'Propor produção com a Hive'}</Button>
-      <Button variant="outline" disabled={busy||!bases.length||!families.length||noStock} onClick={add}><Plus className="h-4 w-4"/>Eu já sei o que quero criar</Button></div>
+    {stock&&!proposal?<div className="space-y-3">
+      {/* Com posts já criados, o destaque é revisar: criar de novo arquiva os que ficaram sem aprovação. */}
+      {created&&<p className="text-sm">Esta semana já tem posts criados{pending.length?`: ${pending.length} ainda sem aprovação`:''}.</p>}
+      <div className="flex flex-wrap gap-2">
+        {created&&<Button variant="accent" size="lg" disabled={busy} onClick={()=>setView(cycle.plan?.production?'review':'legacy')}>{pending.length===1?'Revisar 1 post para aprovar':pending.length?`Revisar os ${pending.length} posts para aprovar`:`Ver os posts ${week}`}<ArrowRight className="h-4 w-4"/></Button>}
+        <Button variant={created?'outline':'accent'} size="lg" disabled={busy||noStock} onClick={()=>void createNow()} data-testid="create-now">{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{created?'Criar novos posts':`Criar os posts ${week}`}</Button>
+        <Button variant="ghost" size="lg" disabled={busy||noStock} onClick={()=>void recommend()}>Ver a proposta antes de criar</Button>
+      </div>
+      {busy&&<p role="status" className="text-sm text-muted-foreground">A Hive está escolhendo o que criar a partir do seu acervo. Leva cerca de um minuto.</p>}
+    </div>
+    :<div className="flex flex-wrap gap-2"><Button variant="accent" disabled={busy||!bases.length||noStock} onClick={()=>void recommend()}>{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{proposal?'Pedir outra proposta à Hive':'Propor produção com a Hive'}</Button>
+      {stock?<Button variant="ghost" disabled={busy} onClick={()=>setProposal(null)}>Descartar proposta e voltar</Button>
+        :<Button variant="outline" disabled={busy||!bases.length||!families.length||noStock} onClick={add}><Plus className="h-4 w-4"/>Eu já sei o que quero criar</Button>}</div>}
     {proposal&&<>
       {proposal.summary&&<div className="rounded-xl border border-accent/30 bg-accent/5 p-4 text-sm" data-testid="production-rationale"><b>Leitura da Hive</b><p className="mt-1">{proposal.summary}</p></div>}
       <p className="text-sm font-semibold">{proposal.items.length} peças propostas · ajuste ou remova antes de produzir</p>
@@ -196,7 +228,7 @@ export function ProductionHub(props: Props) {
         <label className="block space-y-1 text-xs">Por que esta peça agora?<Textarea aria-label={`Propósito da peça ${i+1}`} disabled={busy} value={item.purpose} maxLength={600} onChange={e=>patch(i,{purpose:e.target.value})}/></label>
       </section>;})}</div>
       <Button variant="outline" size="sm" disabled={busy||proposal.items.length>=40} onClick={add}><Plus className="h-4 w-4"/>Adicionar uma peça</Button>
-      <p className="text-xs text-muted-foreground">Reels exigem um fluxo de vídeo ainda não disponível. Convites usam o fluxo específico de eventos. Só famílias com receitas prontas são oferecidas aqui; a fotografia depende das referências da voz.</p>
+      {!stock&&<p className="text-xs text-muted-foreground">Reels exigem um fluxo de vídeo ainda não disponível. Convites usam o fluxo específico de eventos. Só famílias com receitas prontas são oferecidas aqui; a fotografia depende das referências da voz.</p>}
       {pending.length>0&&<label className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm"><input type="checkbox" className="mt-1" disabled={busy} checked={confirmReplace} onChange={e=>setConfirmReplace(e.target.checked)}/><span>Confirmo substituir estes {pending.length} rascunhos pela nova produção. Os rascunhos ficam arquivados; as bases validadas permanecem disponíveis.</span></label>}
       {errors.length>0&&<ul className="space-y-1 text-xs text-destructive">{errors.slice(0,5).map((e,i)=><li key={i}>{e}</li>)}</ul>}
       <Button variant="accent" size="lg" disabled={busy||errors.length>0||(pending.length>0&&!confirmReplace)} onClick={async()=>{

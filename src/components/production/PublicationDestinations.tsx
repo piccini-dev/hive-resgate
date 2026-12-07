@@ -47,8 +47,9 @@ export function PublicationDestinations({campaign,cycle,accounts,onBack,onCycleC
   const change=(id:string,patch:Partial<Entry>)=>setEntries(es=>es?.map(e=>e.piece.id===id?{...e,...patch,error:undefined}:e)??null);
   const canConfirm=(e:Entry)=>approved(e.piece)&&!protectedEntry(e)&&e.selected.length>0&&e.selected.every(id=>accounts.some(a=>a.id===id&&a.platform===e.piece.platform&&a.status==='connected'))&&(!repeats(e)||(e.allowRepeat&&e.note.trim().length>=5));
   async function confirmAndContinue(){
-    if(!entries||busy||!entries.every(e=>e.confirmed||canConfirm(e)))return;
-    setBusy(true);const todo=entries.filter(e=>!e.confirmed),failures:Record<string,string>={};setProgress({done:0,total:todo.length});
+    const live=entries?.filter(e=>approved(e.piece))??[];
+    if(busy||!live.length||!live.every(e=>e.confirmed||canConfirm(e)))return;
+    setBusy(true);const todo=live.filter(e=>!e.confirmed),failures:Record<string,string>={};setProgress({done:0,total:todo.length});
     try{
       for(const [i,e] of todo.entries()){
         try{await db.rpc('prepare_piece_destinations',{p_post:e.piece.id,p_expected_hash:e.material.hash,p_accounts:e.selected,p_allow_repeat:e.allowRepeat,p_repeat_note:e.note||null});}
@@ -56,20 +57,27 @@ export function PublicationDestinations({campaign,cycle,accounts,onBack,onCycleC
         setProgress({done:i+1,total:todo.length});
       }
       const rows=await load(failures);
-      if(Object.keys(failures).length||!rows.every(e=>e.confirmed)){toast.error('Alguns destinos não foram confirmados. Confira as peças pendentes; os sucessos foram preservados.');return;}
-      const c=await db.rpc<CampaignCycle>('complete_cycle_production',{p_cycle:cycle.id});onCycleChange(c);navigate('/agenda?campaign='+campaign.id);
+      const waiting=rows.some(e=>!approved(e.piece));
+      if(Object.keys(failures).length||!rows.every(e=>e.confirmed||!approved(e.piece))){toast.error('Alguns destinos não foram confirmados. Confira as peças pendentes; os sucessos foram preservados.');return;}
+      // Com peça em rascunho o ciclo continua aberto: só as aprovadas seguem, e a conclusão fica para quando as demais forem resolvidas.
+      if(waiting)toast.success('As peças aprovadas seguiram para a agenda. As demais continuam em rascunho nesta semana.');
+      else onCycleChange(await db.rpc<CampaignCycle>('complete_cycle_production',{p_cycle:cycle.id}));
+      navigate('/agenda?campaign='+campaign.id);
     }catch(e){toast.error((e as Error).message);}finally{setBusy(false);}
   }
   if(error)return <div className="space-y-3"><p role="alert">Não foi possível conferir os destinos.</p><Button variant="outline" onClick={()=>void load().catch(()=>{})}>Tentar novamente</Button></div>;
   if(!entries)return <Loader2 className="m-8 h-5 w-5 animate-spin"/>;
-  const allDone=entries.length>0&&entries.every(e=>e.confirmed),ready=entries.length>0&&entries.every(e=>e.confirmed||canConfirm(e));
+  // Peça ainda em rascunho fica de fora (standby): as aprovadas seguem para a agenda sem esperar por ela.
+  const live=entries.filter(e=>approved(e.piece)),standby=entries.length-live.length;
+  const allDone=live.length>0&&live.every(e=>e.confirmed),ready=live.length>0&&live.every(e=>e.confirmed||canConfirm(e));
   return <div className="space-y-5" data-testid="publication-destinations">
     <Button variant="ghost" disabled={busy} onClick={onBack}><ArrowLeft className="h-4 w-4"/>Voltar à revisão</Button>
     <div><p className="text-xs uppercase tracking-wider text-muted-foreground">Preparar publicação</p><h1 className="mt-1 font-display text-2xl font-bold">Confira as peças e as contas</h1>
       <p className="mt-2 text-sm text-muted-foreground">O material já aprovado será usado nas contas selecionadas. Confirme o conjunto para seguir à agenda; cada conta terá seu próprio agendamento e histórico.</p>
       <Link to="/configuracoes" state={{tab:'accounts'}} className="text-sm underline">Configurar contas padrão e espelhamento</Link></div>
-    <p className="text-sm" data-testid="destinations-summary">{entries.filter(e=>e.confirmed).length} de {entries.length} peças com destinos confirmados</p>
-    {entries.map(e=>{
+    <p className="text-sm" data-testid="destinations-summary">{live.filter(e=>e.confirmed).length} de {live.length} peças com destinos confirmados</p>
+    {standby>0&&<p className="text-sm text-muted-foreground" data-testid="destinations-standby">{standby===1?'1 peça em rascunho fica':`${standby} peças em rascunho ficam`} guardada{standby===1?'':'s'} para depois.</p>}
+    {live.map(e=>{
       const compatible=accounts.filter(a=>a.platform===e.piece.platform),locked=protectedEntry(e);
       return <section key={e.piece.id} className="space-y-3 rounded-xl border bg-card p-4" data-testid="destination-piece" data-post={e.piece.id}>
         <div className="flex gap-4">
@@ -77,7 +85,6 @@ export function PublicationDestinations({campaign,cycle,accounts,onBack,onCycleC
           <div className="min-w-0 space-y-2"><p className="font-semibold">{e.piece.carousel_text?.quote as string||e.piece.title}</p><p className="text-xs text-muted-foreground">{e.piece.platform==='instagram'?'Instagram':'LinkedIn'} · {FORMAT_LABELS[e.piece.format??'image']}</p>
           <details className="text-sm"><summary className="cursor-pointer">Ler legenda aprovada</summary><p className="mt-2 whitespace-pre-wrap break-words">{e.piece.caption}</p></details></div>
         </div>
-        {!approved(e.piece)&&<p className="text-sm text-amber-700">Esta peça ainda precisa de aprovação editorial. Volte à revisão antes de continuar.</p>}
         <div className="flex flex-wrap gap-2">{compatible.map(a=><label key={a.id} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"><input type="checkbox" aria-label={'Conta '+a.label} disabled={busy||!approved(e.piece)||locked||a.status!=='connected'} checked={e.selected.includes(a.id)} onChange={()=>change(e.piece.id,{selected:e.selected.includes(a.id)?e.selected.filter(id=>id!==a.id):[...e.selected,a.id],confirmed:false,allowRepeat:false,note:''})}/>{a.label}{a.status!=='connected'?' · desconectada':''}</label>)}</div>
         {!compatible.some(a=>a.status==='connected')&&<p className="text-sm text-muted-foreground">Conecte uma conta desta plataforma em Configurações.</p>}
         {locked&&!e.confirmed&&<p role="alert" className="text-sm text-amber-700">Há material já agendado ou publicado. Ele permanece preservado; confira a peça na revisão.</p>}

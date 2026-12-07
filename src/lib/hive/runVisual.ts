@@ -85,7 +85,7 @@ export async function generateHiveImage(params: {
   // A escolha explícita é autoridade; o servidor não pode substituir o modelo.
   const decision = { ...proposedDecision, ...(params.seed ? { variant: params.seed.variant, mode: params.seed.manifestation,
     highlight: params.seed.highlight?.target ? { target: params.seed.highlight.target, reason: params.seed.highlight.reason ?? '' } : null,
-    subtitle: params.seed.subtitle, diagram: params.seed.poles ? { poleA: params.seed.poles.a, poleB: params.seed.poles.b } : null } : {}) };
+    subtitle: params.seed.subtitle } : {}) };
 
   // 2) Composição: pega a receita frozen da variante escolhida (M01 ou M02).
   const design = await loadHiveDesign();

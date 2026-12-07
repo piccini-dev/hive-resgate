@@ -13,7 +13,7 @@ import { loadHiveDesign, type DesignData } from './loadDesign';
 import { composeM01, pickM01BgUrl, type ComposedSlide } from './composeM01';
 import { analyzeTextZone } from './imageZone';
 import { composeM02 } from './composeM02';
-import { composeM03 } from './composeM03';
+import { composeM03, type DiagramContent } from './composeM03';
 import { ensureM01Asset, clearMarcosGenCache, clearM01AssetCache } from './marcosImage';
 import { renderM02Scene, clearM02SceneCache, type M02Place } from './m02Scene';
 import { blobFromBase64, uploadDesignAsset, listMarcosPhotos } from './assetLib';
@@ -70,7 +70,7 @@ export async function composeItemSlide(params: {
     fabricJson = composeM03({
       recipe, colors: d.colors, spiralUrl: d.spiralUrl,
       text: params.text, highlight, canvas: { w: 1080, h: 1350 },
-      diagram: (dec.full.diagram as { poleA?: string; poleB?: string } | null) ?? null,
+      diagram: (dec.full.diagram as DiagramContent | null) ?? null,
     });
   } else if (recipe.manifestacao_id === 'M02') {
     // Gera a CENA do Marcos num ambiente real (prancha = estilo, foto real =

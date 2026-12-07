@@ -59,6 +59,7 @@ test.describe('F15 · identidade e contextos (Fase 1)', () => {
     const camp = await seedCampaign({ weeks: 2, accountIds: [acc.linkedin], cadence: [2] });
     await sql(`update campaigns set profile_id=null, profile_needs_review=true where id='${camp.id}'`);
     await page.goto(`/campanhas/${camp.id}`);
+    await page.getByText('Estratégia e configurações', { exact: true }).click();
     const box = page.getByTestId('campaign-profile');
     await expect(box.getByTestId('profile-needs-review')).toBeVisible();
     await box.getByLabel('Perfil de comunicação').selectOption(CONSULTING);

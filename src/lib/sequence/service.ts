@@ -122,7 +122,7 @@ export const reopenScript = (p: UserPost) => patchPost(p.id, {
 // ---------------- produção visual ----------------
 const seedForVariant = (variant: string, decision?: Record<string, unknown>): HiveSeed => ({
   variant, manifestation: variant.split('-')[0], highlight: (decision?.highlight as HiveSeed['highlight'])??null, subtitle: (decision?.subtitle as string)??null,
-  poles: decision?.diagram ? {a:(decision.diagram as {poleA?:string}).poleA,b:(decision.diagram as {poleB?:string}).poleB}:null, image_scene_hint: '',
+  poles: decision?.diagram ? {a:(decision.diagram as {poleA?:string}).poleA,b:(decision.diagram as {poleB?:string}).poleB}:null, diagram: decision?.diagram ?? null, image_scene_hint: '',
   human_presence_adds_meaning: variant.startsWith('M02-'), mode_reason: '', variant_reason: 'capa da sequência',
 });
 const needsRender = needsSequenceRender;

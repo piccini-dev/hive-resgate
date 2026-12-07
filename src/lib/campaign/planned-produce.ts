@@ -3,6 +3,7 @@ import { aiApi } from '@/lib/api';
 import { db } from '@/lib/db';
 import { renderPiece } from './produce';
 import { productionApi } from './production-api';
+import { writeWithFreshMaterial } from './production-plan';
 import type { PiecePlan, UserPost } from '@/types';
 export async function producePlannedPiece(userId: string,plan: PiecePlan): Promise<UserPost> {
   const r=await productionApi.reserve(plan);
@@ -12,7 +13,7 @@ export async function producePlannedPiece(userId: string,plan: PiecePlan): Promi
   try {
     if(plan.format==='image') {
       if(!p.caption?.trim() || !p.carousel_text?.quote) {
-        const text=await edge.sequenceScript<{quote:string;caption:string}>({action:'image',post_id:p.id,generation_claim:claim});
+        const text=await writeWithFreshMaterial(plan,swap=>edge.sequenceScript<{quote:string;caption:string}>({action:'image',post_id:p.id,generation_claim:claim,...(swap?{swap_material:true}:{})}));
         p=await productionApi.save(plan,claim,{caption:text.caption,carousel_text:{quote:text.quote}});
       }
       // A post has its own pristine variation; base development does not pollute this learning.
@@ -30,7 +31,7 @@ export async function producePlannedPiece(userId: string,plan: PiecePlan): Promi
       }
       return productionApi.save(plan,claim,{},true);
     }
-    await edge.sequenceScript({action:'script',post_id:p.id,generation_claim:claim});
+    await writeWithFreshMaterial(plan,swap=>edge.sequenceScript({action:'script',post_id:p.id,generation_claim:claim,...(swap?{swap_material:true}:{})}));
     p=(await db.selectOne<UserPost>('user_posts',{id:`eq.${p.id}`}))??p;
     const { renderPending }=await import('@/lib/sequence/service');
     const visual=await renderPending(p,[],undefined,{draftPreview:true});
