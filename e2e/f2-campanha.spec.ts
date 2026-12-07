@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { cleanupE2EData, sql } from './helpers/admin';
+import { cleanupE2EData, seed, sql } from './helpers/admin';
 import { e2eUser } from './helpers/env';
 import { mockCampaignAI, WEEKLY_FOCUS } from './helpers/mocks';
 import { seedAccounts, seedCampaign } from './helpers/fixtures';
@@ -111,6 +111,40 @@ test.describe('F2 · criação de campanha', () => {
     await expect(page.getByRole('button', { name: 'Ativar campanha →' })).toBeDisabled();
   });
 
+  test('redes da campanha: escolher só Instagram guarda a rede e só as contas dela', async ({ page }) => {
+    await mockCampaignAI(page);
+    const acc = await seedAccounts();
+    await page.goto('/campanhas/nova');
+    await expect(page.getByTestId('network-auto')).toHaveAttribute('aria-pressed', 'true');
+    // Rede sem conta conectada avisa já aqui e não deixa seguir.
+    await sql(`update social_accounts set status='disconnected' where id='${acc.linkedin}'`);
+    await page.reload();
+    await page.getByTestId('network-linkedin').click();
+    await expect(page.getByTestId('network-missing')).toContainText('LinkedIn');
+    await expect(page.getByRole('button', { name: 'Continuar →' })).toBeDisabled();
+    await page.getByTestId('network-instagram').click();
+    await page.getByRole('button', { name: 'Continuar →' }).click();
+    await page.getByRole('button', { name: 'Ativar campanha →' }).click();
+    await expect(page.getByText('Sua campanha começou.')).toBeVisible();
+    const [c] = await sql<{ networks: string[]; account_ids: string[] }>(`select metadata->'networks' networks, account_ids from campaigns where user_id='${e2eUser().id}'`);
+    expect(c).toEqual({ networks: ['instagram'], account_ids: [acc.instagram] });
+  });
+
+  test('detalhe mostra os posts por situação e por onde continuar', async ({ page }) => {
+    const acc = await seedAccounts();
+    const camp = await seedCampaign({ weeks: 2, name: 'Campanha com posts', accountIds: [acc.instagram] });
+    await seed('user_posts', { platform: 'instagram', format: 'image', status: 'pending_approval', title: 'Post para aprovar', caption: 'Legenda do post',
+      carousel_text: { quote: 'Post para aprovar' }, cycle_id: camp.cycleIds[0], campaign_id: camp.id });
+    await page.goto(`/campanhas/${camp.id}`);
+    await expect(page.getByTestId('campaign-summary')).toHaveText('1 para aprovar');
+    await expect(page.getByTestId('campaign-posts-review').getByTestId('campaign-post')).toContainText('Post para aprovar');
+    await expect(page.getByTestId('cycle-row').first()).toContainText('1 para aprovar');
+    // Estratégia, perfil e contas ficam recolhidos: a tela abre no trabalho.
+    await expect(page.getByText('Contas e cadência')).toBeHidden();
+    await page.getByRole('button', { name: /Continuar de onde parei/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/producao\\?campaign=${camp.id}&cycle=${camp.cycleIds[0]}`));
+  });
+
   test('lista e detalhe: semana, ciclos, renomear, pausar/retomar, encerrar', async ({ page }) => {
     const acc = await seedAccounts();
     const { id } = await seedCampaign({ weeks: 8, name: 'Presença Teste', accountIds: [acc.linkedin, acc.instagram] });
@@ -123,12 +157,15 @@ test.describe('F2 · criação de campanha', () => {
     await expect(page).toHaveURL(new RegExp(`/campanhas/${id}`));
     await expect(page.getByTestId('cycle-row')).toHaveCount(8);
     await expect(page.getByTestId('cycle-row').first()).toContainText('atual');
+    await expect(page.getByTestId('campaign-summary')).toHaveText('Esta campanha ainda não tem posts.');
 
     await page.getByRole('button', { name: 'Renomear' }).click();
     await page.getByLabel('Nome da campanha').fill('Presença Marcos');
     await page.getByRole('button', { name: 'Salvar', exact: true }).click();
     await expect(page.getByTestId('campaign-name')).toHaveText('Presença Marcos');
 
+    // Pausar, encerrar e excluir ficam nas configurações: o cabeçalho tem só a ação de continuar.
+    await page.getByText('Estratégia e configurações', { exact: true }).click();
     await page.getByRole('button', { name: 'Pausar' }).click();
     await expect(page.getByTestId('campaign-status')).toHaveText('Pausada');
     await page.getByRole('button', { name: 'Retomar' }).click();

@@ -308,6 +308,14 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
           </div>}
           {pending.length>0&&<Button size="sm" variant="outline" disabled={!!progress} onClick={()=>nextPending()}>Ir para a próxima pendente <ArrowRight className="h-4 w-4"/></Button>}
         </section>}
+        {!allDone && onPreparePublication && approvedCount > 0 && !progress && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-5" data-testid="production-continue">
+            <p className="text-sm">{approvedCount} de {units.length} peças aprovadas. Você pode seguir com {approvedCount === 1 ? 'ela' : 'elas'}; as outras ficam guardadas como rascunho.</p>
+            <Button variant="accent" disabled={!!busy} onClick={() => {
+              if (window.confirm('Ainda há peças em rascunho nesta semana. Deseja continuar mesmo assim? Elas ficam guardadas para você retomar depois.')) onPreparePublication();
+            }}>Continuar com as aprovadas <ArrowRight className="h-4 w-4" /></Button>
+          </div>
+        )}
         {allDone && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5" data-testid="production-done">
             <div>

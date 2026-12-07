@@ -1,9 +1,9 @@
 import { expect,test } from '@playwright/test';
-import { canReviewProduction,editorialPieces,pendingProduction,productionProblems,needsEditorialRebrief,isEmptyProductionShell,type ProductionItem } from '../src/lib/campaign/production-plan';
+import { canReviewProduction,editorialPieces,pendingProduction,productionProblems,needsEditorialRebrief,isEmptyProductionShell,writeWithFreshMaterial,type ProductionItem } from '../src/lib/campaign/production-plan';
 import { appPublicAssetUrl } from '../src/lib/hive/publicAsset';
 import type { Content,FormatCapability,PiecePlan,PostUnit,UserPost } from '../src/types';
 import { needsSequenceRender, sequenceReviewSnapshot, sequenceVisualTodo } from '../src/lib/sequence/visual-state';
-import { NarrativeOverlapError, productionCandidateText, validateNoveltyConflicts, withNovelContribution, withoutNoveltyConflicts, usableProductionProposals, scopedPostHistoryQuery, verifiedRepeatEvidence, withMemoryNeighbors, publishedByBase, weekObjective, approachBrief, sourceBrief } from '../supabase/functions/_shared/production-novelty';
+import { NarrativeOverlapError, productionCandidateText, validateNoveltyConflicts, withNovelContribution, withoutNoveltyConflicts, usableProductionProposals, scopedPostHistoryQuery, verifiedRepeatEvidence, withMemoryNeighbors, publishedByBase, weekObjective, approachBrief, sourceBrief, sameMaterial, distinctMaterial } from '../supabase/functions/_shared/production-novelty';
 import { finalizeStrategy, weeklyFocus } from '../src/lib/campaign/strategy';
 const bases=[{id:'base',status:'validated'}] as Content[];
 const caps=[{platform:'instagram',format:'image'},{platform:'instagram',format:'carousel'},{platform:'instagram',format:'story'},{platform:'linkedin',format:'carousel'}] as FormatCapability[];
@@ -147,7 +147,10 @@ test('comparação de textos completos fica restrita à marca e à mesma platafo
   expect(url).toContain('id=neq.'+post);
   expect(url).toContain('profile_id=in.('+profileA+','+profileB+')');
   expect(url).not.toContain('profile_id=is.null');
-  expect(url).toContain('status=in.(draft,pending_approval,approved,scheduled,published)');
+  // Rascunho de ciclo abandonado não é "já publicado"; rascunho do mesmo ciclo (peça irmã) conta.
+  expect(url).toContain('&status=in.(approved,scheduled,published)&');
+  const cycle='c1c1e000-0000-4000-8000-00000000000c';
+  expect(scopedPostHistoryQuery(user,'instagram',post,[profileA],cycle)).toContain('&or=(status.in.(approved,scheduled,published),and(cycle_id.eq.'+cycle+',status.in.(draft,pending_approval)))&');
   expect(()=>scopedPostHistoryQuery(user,'instagram',post,[])).toThrow('não tem perfis');
   expect(()=>scopedPostHistoryQuery(user,'reel',post,[profileA])).toThrow('Plataforma não reconhecida');
 });
@@ -397,4 +400,34 @@ test('com material do estoque, o material é o assunto e a base vira lente; ao r
   const retry=sourceBrief(mother,'MATERIAL NOVO: sustentar o não saber',true);
   expect(retry).toContain('NÃO podem voltar');expect(retry).toContain('Título: Clareza leva anos');
   expect(retry).not.toContain('Por anos recusamos criar uma sigla.');
+});
+test('material quase idêntico não volta como novo; a troca prefere outro assunto do mesmo conteúdo-mãe',()=>{
+  expect(sameMaterial('Organizações como sistemas vivos vs. crenças mecânicas','Organizações como organismos vivos')).toBe(true);
+  expect(sameMaterial('Organizações como sistemas vivos','Organização como Sistema Vivo')).toBe(true);
+  expect(sameMaterial('Organizações como sistemas vivos vs. crenças mecânicas','A ilusão das soluções e metodologias prontas para negócios')).toBe(false);
+  const stock=[{title:'Organizações como sistemas vivos'},{title:'Organizações como organismos vivos'},{title:'A ilusão das metodologias prontas'},{title:'O vício da mudança pelo PowerPoint'}];
+  expect(distinctMaterial(stock,6).map(d=>d.title)).toEqual(['Organizações como sistemas vivos','A ilusão das metodologias prontas','O vício da mudança pelo PowerPoint']);
+  // Já saiu uma peça sobre sistemas vivos: as irmãs ficam de fora.
+  expect(distinctMaterial(stock,1,['Organizações como sistemas vivos vs. crenças mecânicas']).map(d=>d.title)).toEqual(['A ilusão das metodologias prontas']);
+});
+test('peça barrada por repetição: a rodada seguinte pede outro material; sem estoque ou com outro erro, não',async()=>{
+  const blocked='Este texto retomou um argumento já publicado nesta marca: repete a tese. Desenvolva outro argumento.';
+  const run=async(plan:{generation_error?:string|null;discovery_ids?:string[]},fail:(swap:boolean,n:number)=>string|null)=>{
+    const calls:boolean[]=[];
+    const result=await writeWithFreshMaterial(plan,async swap=>{calls.push(swap);const e=fail(swap,calls.length);if(e)throw new Error(e);return 'texto';}).catch(e=>(e as Error).message);
+    return {calls,result};
+  };
+  expect(await run({discovery_ids:['d1']},()=>null)).toEqual({calls:[false],result:'texto'});
+  expect(await run({discovery_ids:['d1']},swap=>swap?null:blocked)).toEqual({calls:[false,true],result:'texto'});
+  // Já tinha sido barrada numa rodada anterior: troca antes de escrever.
+  expect((await run({discovery_ids:['d1'],generation_error:blocked},()=>null)).calls).toEqual([true]);
+  expect(await run({discovery_ids:['d1']},()=>blocked)).toEqual({calls:[false,true],result:blocked});
+  expect(await run({discovery_ids:[]},()=>blocked)).toEqual({calls:[false],result:blocked});
+  expect(await run({discovery_ids:['d1']},()=>'Falha de rede')).toEqual({calls:[false],result:'Falha de rede'});
+});
+test('a nova tentativa recebe o post que foi repetido, para se afastar dele',async()=>{
+  const inputs:string[]=[];
+  await withNovelContribution(async feedback=>{inputs.push(feedback);return inputs.length;},async n=>{if(n===1)throw new NarrativeOverlapError('Repete a tese.',[],'Há um paradoxo curioso nas organizações hoje.');});
+  expect(inputs[1]).toContain('POST JÁ PUBLICADO QUE A TENTATIVA REPETIU');
+  expect(inputs[1]).toContain('Há um paradoxo curioso nas organizações hoje.');
 });

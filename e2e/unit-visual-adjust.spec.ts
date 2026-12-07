@@ -8,6 +8,7 @@ import {composeM01,type M01Recipe} from '../src/lib/hive/composeM01';
 import {arrangementFor,varyRecipe,sequenceVariation} from '../src/lib/hive/vary';
 import {composeSequencePage,DEFAULT_DIRECTION} from '../src/lib/hive/composeSequence';
 import {composeM02} from '../src/lib/hive/composeM02';
+import {composeM03} from '../src/lib/hive/composeM03';
 import {fitTextToLuma} from '../src/lib/hive/photoZone';
 type Diagram={objects:DiagramNode[]};
 
@@ -211,4 +212,25 @@ test('texto sobre foto: área calma mantém o lugar declarado; área movimentada
   const overlay=(s:ReturnType<typeof slide>)=>(s.objects.find(o=>(o as {name?:string}).name==='overlay') as {fill:{colorStops:Array<{color:string}>}}).fill.colorStops.at(-1)!.color;
   expect(overlay(slide())).toBe('rgba(28,46,74,0.485)');
   expect(overlay(slide('forte'))).toBe('rgba(28,46,74,0.970)');
+});
+test('diagrama: o conteúdo vem da peça; os dados da receita são só o exemplo de forma',()=>{
+  const colors={creme:'#EFE8DB',azul_mp:'#1C2E4A',laranja:'#E08A3C',neutro_linha:'#B8BCC2'};
+  const recipe=(id:string,kind:string,data:object):M01Recipe=>({id,manifestacao_id:'M03',nome:kind,limites:{},layer_stack:[{role:'background',source:{token:'creme'}},{role:'headline',geometry:{}},{role:'diagram',source:{kind,data},geometry:{}}]});
+  const texts=(slide:{objects:object[]})=>JSON.stringify(slide.objects.map(o=>(o as {text?:string}).text).filter(Boolean));
+  const base={colors,spiralUrl:'/bee-spiral.png',text:'O bônus pago pelo desmonte silencioso',canvas:{w:1080,h:1350}};
+  const sampleLayers=['Visível','Padrões','Estruturas','Essência'].map(nome=>({nome,desc:'Exemplo da receita.'}));
+  const layers=composeM03({...base,recipe:recipe('M03-B','camadas',{layers:sampleLayers}),diagram:{layers:[{nome:'Meta batida',desc:'O número do trimestre.'},{nome:'Bônus',desc:'O que a empresa premia.'},{nome:'Acordo implícito',desc:'Consumir margem de segurança.'},{nome:'Confiança',desc:'O que sustenta o resultado.'}]}});
+  expect(texts(layers)).toContain('Acordo implícito');
+  expect(texts(layers)).not.toContain('Padrões');
+  // Sem conteúdo próprio (peça antiga), continua valendo o exemplo da receita.
+  expect(texts(composeM03({...base,recipe:recipe('M03-B','camadas',{layers:sampleLayers})}))).toContain('Padrões');
+  const sampleStates=[{n:'1',nome:'Quebra',desc:'x',cor:'neutro'},{n:'2',nome:'Transição',desc:'y',cor:'laranja'},{n:'3',nome:'Integração',desc:'z',cor:'azul'}];
+  const movement=texts(composeM03({...base,recipe:recipe('M03-C','movimento',{states:sampleStates,support:'Não é linear. É um espiral de aprendizagens.'}),
+    diagram:{states:[{nome:'Meta',desc:'O indicador sobe.'},{nome:'Desgaste',desc:'As relações pagam a conta.'},{nome:'Queda',desc:'O resultado deixa de se sustentar.'}],support:'O que o bônus premia hoje cobra amanhã.'}}));
+  expect(movement).toContain('2. DESGASTE');
+  expect(movement).toContain('O que o bônus premia hoje cobra amanhã.');
+  expect(movement).not.toContain('espiral de aprendizagens');
+  const map=composeM03({...base,recipe:recipe('M03-D','mapa',{nodes:[],center:'espiral'}),diagram:{nodes:['Metas','Bônus','Confiança','Futuro'].map(nome=>({nome,desc:'parte do sistema'}))}});
+  expect(map.objects.filter(o=>(o as {type?:string}).type==='Circle')).toHaveLength(4);
+  expect(texts(map)).toContain('Confiança');
 });

@@ -51,3 +51,14 @@ export function needsEditorialRebrief(plan: Pick<PiecePlan,'generation_error'>):
   return typeof plan.generation_error === 'string'
     && plan.generation_error.startsWith('Este texto retomou um argumento já publicado nesta marca:');
 }
+
+// A Hive resolve sozinha a peça barrada por repetição: pede à função outro material do mesmo
+// conteúdo-mãe e escreve de novo. Uma troca por rodada, para a espera não crescer sem limite.
+export async function writeWithFreshMaterial<T>(plan: Pick<PiecePlan,'generation_error'|'discovery_ids'>, write: (swap: boolean) => Promise<T>): Promise<T> {
+  const stock = (plan.discovery_ids?.length ?? 0) > 0;
+  try { return await write(stock && needsEditorialRebrief(plan)); }
+  catch (e) {
+    if (!stock || !needsEditorialRebrief({ generation_error: (e as Error).message })) throw e;
+    return write(true);
+  }
+}

@@ -28,7 +28,14 @@ export interface ComposeM03Input {
   text: string;
   highlight?: { target: string } | null;
   canvas: { w: number; h: number };
-  diagram?: { poleA?: string; poleB?: string } | null;
+  diagram?: DiagramContent | null;
+}
+/** Conteúdo do diagrama escrito para a peça (hive-decide). Sem ele, vale o exemplo da receita. */
+export interface DiagramContent {
+  poleA?: string; poleB?: string; support?: string;
+  layers?: Array<{ nome: string; desc: string }>;
+  states?: Array<{ nome: string; desc: string }>;
+  nodes?: Array<{ nome: string; desc: string }>;
 }
 
 interface DiagramData {
@@ -146,7 +153,15 @@ export function composeM03(input: ComposeM03Input): ComposedSlide {
   // --- Diagrama ---
   const dg = layers.find((l) => l.role === 'diagram');
   const kind = String((dg?.source as Record<string, unknown>)?.kind ?? '');
-  const data = ((dg?.source as Record<string, unknown>)?.data ?? {}) as DiagramData;
+  const sample = ((dg?.source as Record<string, unknown>)?.data ?? {}) as DiagramData;
+  // Os dados da receita são o exemplo de forma; o conteúdo vem da peça quando a Hive o escreveu.
+  const data: DiagramData = {
+    ...sample,
+    ...(diagram?.layers?.length === 4 ? { layers: diagram.layers } : {}),
+    ...(diagram?.states?.length === 3 ? { support: diagram.support ?? '',
+      states: diagram.states.map((s, i) => ({ ...s, n: String(i + 1), cor: sample.states?.[i]?.cor ?? ['neutro', 'laranja', 'azul'][i] })) } : {}),
+    ...(diagram?.nodes && diagram.nodes.length >= 4 ? { nodes: diagram.nodes.map((n, i, all) => ({ ...n, angle: ((all.length % 2 ? 90 : 90 + 180 / all.length) - i * 360 / all.length + 360) % 360 })) } : {}), // polígono regular e simétrico
+  };
   const geo = (dg?.geometry ?? {}) as Record<string, unknown>;
 
   if (kind === 'relacao') {
@@ -210,7 +225,7 @@ export function composeM03(input: ComposeM03Input): ComposedSlide {
     states.forEach((st, i) => {
       objects.push(circle(xs[i], cy, r, colorOf(st.cor)));
       // número/nome/descrição sob o círculo
-      const cw = pctW(26), lx = xs[i] - cw / 2;
+      const cw = pctW(21), lx = xs[i] - cw / 2; // os centros ficam a 22% um do outro: com 26% as descrições se sobrepunham
       objects.push(label(`${st.n}. ${st.nome.toUpperCase()}`, lx, Math.round(cy + r + pctH(3)), cw, Math.round(W * 0.021), azul, 'center', '700'));
       objects.push(label(st.desc, lx, Math.round(cy + r + pctH(6.2)), cw, Math.round(W * 0.018), mutedBody, 'center'));
     });
