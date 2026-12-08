@@ -23,7 +23,7 @@ import type { CampaignCycle, Content, FormatCapability, PiecePlan, PostUnit, Seq
 import { registerManualPublication } from '@/lib/approval';
 import { pageTextFromCanvas, reflowEditedPage } from './editing';
 import { pageElements, revisePagePart } from './pageRevision';
-import { partFields, readRevision, revisionText, type PartRequest } from './assistedRevision';
+import { filledFields, partFields, readRevision, revisionText, type PartRequest } from './assistedRevision';
 
 export const ARCHITECTURE_LABELS: Record<string, string> = {
   historia: 'História e aprendizagem', perspectiva: 'Mudança de perspectiva', conceito: 'Exploração de conceito',
@@ -345,10 +345,12 @@ export async function proposePageVisual(post:UserPost,units:PostUnit[],unit:Post
 
 async function askPageRevision(post:UserPost,fields:Record<string,string>,instruction:string,allowUnchanged=false):Promise<Record<string,string>> {
   if(!instruction.trim())throw new Error('Descreva o que você quer diferente.');
-  const r=await edge.editText({field:'titulo',text:revisionText(fields),post_id:post.id,counterpart:post.caption??'',
+  const asked=filledFields(fields);
+  if(!Object.keys(asked).length)throw new Error('Esta página ainda não tem texto para revisar. Use “Ajustar texto principal”.');
+  const r=await edge.editText({field:'titulo',text:revisionText(asked),post_id:post.id,counterpart:post.caption??'',
     editorial_slug:post.metadata?.editorial_slug as string|undefined,target_platform:post.platform as 'instagram'|'linkedin',max_chars:6000,
     instruction:`Estes são trechos de UMA página de uma peça, incluindo textos internos de um diagrama. Revise somente estes trechos. Preserve exatamente os marcadores [[identificador]], cada um em sua linha, e devolva todos eles com o texto em seguida. Não adicione marcadores, comentários, aspas nem cercas de código. Mantenha os textos curtos para caber nos mesmos espaços. Pedido do produtor: ${instruction}`});
-  return readRevision(r.text,fields,allowUnchanged);
+  return {...fields,...readRevision(r.text,asked,allowUnchanged)};
 }
 
 export async function proposePagePartWithHive(post:UserPost,unit:PostUnit,state:EditorSnapshot,req:PartRequest,instruction:string):Promise<UnitCandidate> {

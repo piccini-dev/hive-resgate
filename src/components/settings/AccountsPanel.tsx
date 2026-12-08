@@ -17,7 +17,7 @@ import { importInstagramHistory, type ImportProgress } from '@/lib/instagramImpo
 import { importLinkedInHistory, type LiImportProgress } from '@/lib/linkedinImport';
 import { getMetaConnection, saveMetaConnection, syncMetaAds, type MetaConnectionStatus } from '@/lib/metaAds';
 import { useAuthStore } from '@/store/authStore';
-import type { SocialAccount } from '@/types';
+import { igAccessExpired, type SocialAccount } from '@/types';
 
 // Insights entra no escopo pra coletar alcance/salvamentos (D3). Contas já
 // conectadas antes disso seguem publicando; só as métricas ficam limitadas.
@@ -310,8 +310,8 @@ export function AccountsPanel() {
                 </div>
                 <div className="flex items-center gap-2">
                   {a.is_default && <Badge variant="accent" className="gap-1"><Star className="h-3 w-3" /> Padrão</Badge>}
-                  <Badge variant={a.status === 'connected' ? 'secondary' : 'destructive'}>
-                    {a.status === 'connected' ? 'Conectada' : a.status === 'expired' ? 'Expirada' : 'Desconectada'}
+                  <Badge variant={a.status === 'connected' && !igAccessExpired(a) ? 'secondary' : 'destructive'}>
+                    {igAccessExpired(a) ? 'Acesso vencido: reconecte' : a.status === 'connected' ? 'Conectada' : a.status === 'expired' ? 'Expirada' : 'Desconectada'}
                   </Badge>
                   {!a.is_default && (
                     <Button size="sm" variant="outline" onClick={() => makeDefault(a)}>Tornar padrão</Button>

@@ -260,3 +260,7 @@ export interface PostMetrics {
   created_at: string;
   updated_at: string;
 }
+
+/** Conta do Instagram cujo acesso venceu: a Meta recusa toda publicação até reconectar. */
+export const igAccessExpired = (a: Pick<SocialAccount, 'platform' | 'instagram_token_expires_at'>): boolean =>
+  a.platform === 'instagram' && !!a.instagram_token_expires_at && new Date(a.instagram_token_expires_at).getTime() < Date.now();

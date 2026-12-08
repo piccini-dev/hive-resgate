@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {legacyDiagram} from './helpers/diagram-fixture';
 import {organizeLayerDiagram,type DiagramNode,nodeBox,updateConnections} from '../src/lib/hive/diagramConnections';
 import {pageElements,revisePagePart} from '../src/lib/sequence/pageRevision';
-import {partFields,readRevision,revisionText} from '../src/lib/sequence/assistedRevision';
+import {filledFields,partFields,readRevision,revisionText} from '../src/lib/sequence/assistedRevision';
 import {photoUsage,requireNewImage,generationUnavailable,leastUsedPhoto} from '../src/lib/hive/imagePolicy';
 import {composeM01,type M01Recipe} from '../src/lib/hive/composeM01';
 import {arrangementFor,varyRecipe,sequenceVariation} from '../src/lib/hive/vary';
@@ -233,4 +233,49 @@ test('diagrama: o conteúdo vem da peça; os dados da receita são só o exemplo
   const map=composeM03({...base,recipe:recipe('M03-D','mapa',{nodes:[],center:'espiral'}),diagram:{nodes:['Metas','Bônus','Confiança','Futuro'].map(nome=>({nome,desc:'parte do sistema'}))}});
   expect(map.objects.filter(o=>(o as {type?:string}).type==='Circle')).toHaveLength(4);
   expect(texts(map)).toContain('Confiança');
+});
+
+// ---- formas de diagrama: o modelo é o estilo; a forma segue o texto ----
+const m03Recipe=(kind:string,token='creme')=>({id:'M03-X',manifestacao_id:'M03',limites:{max_linhas:3},layer_stack:[{role:'background',source:{token}},{role:'headline',geometry:{w:74,cy:22}},{role:'diagram',geometry:{},source:{kind,data:{}}}]}) as never;
+const m03=(kind:string,diagram:Record<string,unknown>|null,token?:string)=>composeM03({recipe:m03Recipe(kind,token),colors:{},spiralUrl:'/s.png',text:'Título do diagrama',canvas:{w:1080,h:1350},diagram:diagram as never}) as {objects:Array<{type:string;text?:string;name?:string;left?:number;width?:number}>};
+const item=(nome:string,desc='Descrição curta do item')=>({nome,desc});
+test('cada forma desenha o conteúdo da peça, qualquer que seja o modelo de partida',()=>{
+  const forms:Record<string,Record<string,unknown>>={
+    intersecao:{items:[item('Resultado'),item('Relações'),item('Vínculo')],center:'Confiança'},
+    iceberg:{above:2,items:[item('Sintoma'),item('Tensão'),item('Acordo'),item('Crença')]},
+    ciclo:{items:[item('Pressão'),item('Atalho'),item('Retrabalho'),item('Desgaste'),item('Controle')]},
+    contraste:{sides:{a:'Controle',b:'Autonomia'},items:[item('Dizer o que fazer','Dar contexto'),item('Cobrar','Combinar')]},
+    convergencia:{center:'Desmonte',items:[item('Bônus'),item('Metas'),item('Silêncio')]},
+    matriz:{axes:{x:'Direção',y:'Confiança'},items:[item('Boa vontade'),item('Autonomia'),item('Paralisia'),item('Obediência')]},
+  };
+  for(const [form,content] of Object.entries(forms)){
+    const texts=m03('movimento',{form,...content}).objects.map(o=>o.text??'');
+    for(const i of content.items as Array<{nome:string}>)expect(texts,form).toContain(i.nome);
+    for(const extra of [content.center,(content.axes as {x?:string}|undefined)?.x?.toUpperCase(),(content.sides as {a?:string}|undefined)?.a?.toUpperCase()].filter(Boolean))expect(texts,form).toContain(extra);
+  }
+});
+test('camadas aceita de 3 a 5 níveis e mantém as ligações; movimento de 2 a 4; mapa a partir de 3',()=>{
+  for(const n of [3,4,5]){
+    const os=m03('camadas',{form:'camadas',items:Array.from({length:n},(_,i)=>item(`Nível ${i+1}`))},'azul_mp').objects;
+    expect(os.filter(o=>o.name?.startsWith('diagram-ring-'))).toHaveLength(n);
+    expect(os.filter(o=>o.name?.startsWith('diagram-label-')).map(o=>o.text)).toEqual(Array.from({length:n},(_,i)=>`Nível ${i+1}`));
+    expect((os.find(o=>o.name===`diagram-connector-${n-1}`) as {beeConnector?:{from:string}}).beeConnector?.from).toBe('diagram-core');
+  }
+  for(const n of [2,4]){
+    const os=m03('movimento',{form:'movimento',items:Array.from({length:n},(_,i)=>item(`Passo ${i+1}`))}).objects;
+    expect(os.filter(o=>/^\d\. PASSO/.test(o.text??''))).toHaveLength(n);
+    for(const o of os.filter(o=>o.type==='Textbox'&&o.name!=='headline'))expect(o.left!).toBeGreaterThanOrEqual(0),expect(o.left!+o.width!).toBeLessThanOrEqual(1080);
+  }
+  expect(m03('mapa',{form:'mapa',items:[item('Metas'),item('Relações'),item('Futuro')]}).objects.map(o=>o.text)).toContain('Futuro');
+});
+test('decisão antiga, sem forma, continua desenhando a forma do modelo; forma desconhecida não apaga o diagrama',()=>{
+  expect(m03('movimento',{states:[item('Antes'),item('Durante'),item('Depois')],support:'Apoio'}).objects.map(o=>o.text)).toContain('2. DURANTE');
+  expect(m03('relacao',{form:'forma-do-futuro',items:[item('X')]}).objects.filter(o=>o.type==='Circle').length).toBeGreaterThan(0);
+});
+
+test('revisão de capa sem texto de apoio: o campo vazio fica fora do pedido e o último marcador pode vir sem quebra de linha',()=>{
+  const fields={title:'O que precede o conserto de um time?',body:''},asked=filledFields(fields);
+  expect(asked).toEqual({title:fields.title});
+  expect(readRevision('[[title]]\nO que vem antes de consertar um time?',asked)).toEqual({title:'O que vem antes de consertar um time?'});
+  expect(readRevision('[[title]]\nNovo título\n[[body]]',{title:'Antigo',body:'Apoio'})).toEqual({title:'Novo título',body:''});
 });

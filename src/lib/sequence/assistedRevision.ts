@@ -7,11 +7,13 @@ export function partFields(art: object, req: PartRequest): Record<string,string>
   if (!targets.length || targets.some(e=>e.protected)) throw new Error('Selecione apenas os elementos do diagrama que deseja revisar.');
   return req.representation==='diagram' ? Object.fromEntries(targets.filter(e=>e.text!==undefined).map(e=>[e.path.join('.'),req.texts[e.path.join('.')]??e.text!])) : {content:req.content};
 }
+/** Só o que tem texto vai para a revisão: um campo vazio voltava sem marcador e a resposta inteira era recusada. */
+export const filledFields = (fields:Record<string,string>) => Object.fromEntries(Object.entries(fields).filter(([,text])=>text.trim()));
 export const revisionText = (fields:Record<string,string>) => Object.entries(fields).map(([id,text])=>`[[${id}]]\n${text}`).join('\n');
 
 /** Uma resposta incompleta, extra ou ambígua nunca vira proposta aplicável. */
 export function readRevision(answer:string, original:Record<string,string>,allowUnchanged=false):Record<string,string> {
-  const markers=[...answer.matchAll(/^\[\[([a-z0-9.]+)\]\][ \t]*\r?\n/gm)],result:Record<string,string>={};
+  const markers=[...answer.matchAll(/^\[\[([a-z0-9.]+)\]\][ \t]*(?:\r?\n|$)/gm)],result:Record<string,string>={};
   if(!markers.length||answer.slice(0,markers[0].index).trim())throw new Error('A Hive não retornou uma revisão completa. Detalhe o pedido ou use a edição manual.');
   markers.forEach((m,i)=>{
     const id=m[1],text=answer.slice(m.index!+m[0].length,markers[i+1]?.index??answer.length).trim();
