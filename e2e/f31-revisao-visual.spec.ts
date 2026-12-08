@@ -60,13 +60,14 @@ test.describe('F31 · revisão compacta e regras visuais',()=>{
     const f=await setup(page),art=f.units[0].fabric_json as ReturnType<typeof legacyDiagram>;
     const fields=partFields(art,{variant:'M03-B',scope:'diagram',selected:[],texts:{},representation:'diagram',content:'',height:1350});
     const id=Object.keys(fields).find(k=>fields[k]==='Visível')!;
-    await mockEdge(page,'edit-text',()=>({success:true,text:revisionText({title:'Nova leitura',body:'',...fields,[id]:'Aparente'})}));
+    // PR #132 (revisão do Marcos, 07/12): o apoio vazio da capa não vai para a IA, então também não volta na resposta.
+    await mockEdge(page,'edit-text',()=>({success:true,text:revisionText({title:'Nova leitura',...fields,[id]:'Aparente'})}));
     await open(page,f.url);await page.getByRole('button',{name:'Editar arte da página 1',exact:true}).click();
     const dialog=page.getByRole('dialog');await dialog.getByRole('textbox',{name:'Pedido de revisão desta página'}).fill('Revise o título e torne o primeiro nível mais claro.');
     await dialog.getByRole('button',{name:'Conferir sugestão da Hive',exact:true}).click();await expect(dialog.getByRole('img',{name:'Visual proposto',exact:true})).toBeVisible({timeout:60000});
     await dialog.getByRole('button',{name:'Aplicar nesta página',exact:true}).click();await expect(dialog).toHaveCount(0);
     const after=await sql<PostUnit>(`select * from post_units where post_id='${f.pid}' order by position`);
-    expect(after[0].title).toBe('Nova leitura');expect(after[1]).toEqual(f.units[1]);
+    expect(after[0].title).toBe('Nova leitura');expect(after[0].body).toBe(f.units[0].body);expect(after[1]).toEqual(f.units[1]);
     expect((await sql<UserPost>(`select * from user_posts where id='${f.pid}'`))[0].caption).toBe(f.caption);
     const objects=(after[0].fabric_json as typeof art).objects;expect(objects[Number(id)].text).toBe('Aparente');
     for(let i=0;i<objects.length;i++)if(i!==0&&i!==Number(id))expect(objects[i]).toEqual(art.objects[i]);

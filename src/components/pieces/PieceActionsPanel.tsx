@@ -11,7 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { VisualTemplateGallery } from './VisualTemplateGallery';
 import { imageKind } from '@/lib/campaign/produce';
 import {
-  ACTION_LABELS, PRESERVED_LABELS, applyCandidate, availability, componentsOf, createCandidate, discardCandidate, templateImpact, updateScheduledPackage,
+  ACTION_LABELS, PRESERVED_LABELS, applyCandidate, availability, componentsOf, createCandidate, discardCandidate, updateScheduledPackage,
   type Component, type PieceAction, type PieceCandidate,
 } from '@/lib/pieces/ops';
 import type { UserPost } from '@/types';
@@ -36,7 +36,6 @@ export function PieceActionsPanel({ piece, userId, onApplied, externalRequest }:
   const [cand, setCand] = useState<PieceCandidate | null>(null);
   // "Pedir outro ajuste": base = proposta exibida (null = versão atual).
   const [baseCand, setBaseCand] = useState<PieceCandidate | null>(null);
-  const [pendingTemplate, setPendingTemplate] = useState<{ id: string; impact: string } | null>(null);
   const cur = componentsOf(piece);
 
   // Pedido vindo de fora (ex.: revisão da foto do Marcos → "gerar outra foto").
@@ -50,7 +49,7 @@ export function PieceActionsPanel({ piece, userId, onApplied, externalRequest }:
   const openAction = (a: PieceAction) => {
     const av = availability(piece, a);
     if (!av.ok) { toast.info(av.reason); return; }
-    setAction(a); setPendingTemplate(null); setManual(a === 'adjust_text' ? (field === 'quote' ? cur.quote : cur.caption) : '');
+    setAction(a); setManual(a === 'adjust_text' ? (field === 'quote' ? cur.quote : cur.caption) : '');
   };
 
   async function generate(req: { action: PieceAction; templateId?: string; acceptImpact?: boolean; instruction?: string }) {
@@ -63,12 +62,10 @@ export function PieceActionsPanel({ piece, userId, onApplied, externalRequest }:
         manualText: req.action === 'adjust_text' && mode === 'manual' ? manual : undefined,
         baseCandidate: baseCand,
       });
-      setCand(c); setPendingTemplate(null); setBaseCand(null);
+      setCand(c); setBaseCand(null);
       if (c.status !== 'ready') toast.error(c.error ?? 'A proposta não pôde ser preparada.');
     } catch (e) {
-      const impact = (e as { impact?: string | null }).impact;
-      if (impact && req.templateId) setPendingTemplate({ id: req.templateId, impact });
-      else toast.error((e as Error).message.slice(0, 200));
+      toast.error((e as Error).message.slice(0, 200));
     } finally { setBusy(null); }
   }
 
@@ -166,19 +163,8 @@ export function PieceActionsPanel({ piece, userId, onApplied, externalRequest }:
           {action === 'swap_template' && (
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">Templates ativos. A frase e a legenda ficam exatamente iguais; a imagem atual é mantida quando o template é compatível.</p>
-              <VisualTemplateGallery text={cur.quote} decision={piece.visual_decision as Record<string,unknown>|null} disabled={!!busy} onSelect={id=>{
-                const ti=templateImpact(cur.variant,id);
-                if(ti.compatible)void generate({action:'swap_template',templateId:id});else setPendingTemplate({id,impact:ti.impact??''});
-              }}/>
-              {pendingTemplate && (
-                <div className="rounded-lg bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300" data-testid="template-impact">
-                  {pendingTemplate.impact}
-                  <div className="mt-1.5 flex gap-2">
-                    <Button size="sm" variant="outline" onClick={() => generate({ action: 'swap_template', templateId: pendingTemplate.id, acceptImpact: true })} data-testid="template-accept">Gerar mesmo assim</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setPendingTemplate(null)}>Escolher outro</Button>
-                  </div>
-                </div>
-              )}
+              {/* A troca de imagem que o modelo pede aparece na comparação (impacto), antes de aplicar. */}
+              <VisualTemplateGallery text={cur.quote} decision={piece.visual_decision as Record<string,unknown>|null} disabled={!!busy} onSelect={id=>void generate({action:'swap_template',templateId:id,acceptImpact:true})}/>
             </div>
           )}
           {action === 'other_approach' && (

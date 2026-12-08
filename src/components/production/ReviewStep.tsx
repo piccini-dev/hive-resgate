@@ -486,9 +486,11 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
         </div>
       </div>
       {!isApproved && photoGenId && (
+        <details className="rounded-2xl border bg-card p-3 text-sm" data-testid="photo-review-toggle"><summary className="cursor-pointer text-muted-foreground">Foto gerada por IA: comparar com as fotos reais</summary><div className="mt-3">
         <MarcosPhotoReview key={photoGenId} generationId={photoGenId} busy={!!busy} compact
           onApprove={() => act('approve', async () => { const a = await approvePiece(piece); approvedPiece(a); })}
           onRegenerate={(note) => setPhotoRequest({ action: 'swap_image', instruction: note || undefined, nonce: Date.now() })} />
+        </div></details>
       )}
       <div>
         <h1 className="font-display text-2xl font-bold">{unit?.content.title}</h1>
@@ -512,11 +514,12 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
         )}
         </ProductionDetails>
       </div>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,420px)_1fr]">
-        <div className="space-y-2">
+      {/* Quebra pela largura disponível, não pela da janela: ao lado do menu e da coluna da campanha, a segunda coluna ficava com ~170px. */}
+      <div className="flex flex-wrap items-start gap-6">
+        <div className="w-full max-w-[360px] space-y-2">
           <Preview piece={piece} className="aspect-[4/5]" />
         </div>
-        <div className="space-y-4">
+        <div className="min-w-[min(100%,26rem)] flex-1 space-y-4">
           <section className="space-y-3 rounded-2xl border bg-card p-4" data-testid="piece-text">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Texto</p>
             <p className="font-display text-base font-semibold" data-testid="piece-quote">{quote}</p>

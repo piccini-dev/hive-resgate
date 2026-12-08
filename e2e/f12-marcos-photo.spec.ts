@@ -139,6 +139,7 @@ test.describe('F12 · motor fotográfico do Marcos', () => {
 
     await page.getByRole('button', { name: /Revisar produção/ }).click();
     await page.getByRole('button', { name: /Revisar propostas|Revisar peça|Revisar/ }).first().click();
+    await page.getByTestId('photo-review-toggle').locator('summary').click(); // a comparação com as fotos reais abre a pedido
     const review = page.getByTestId('marcos-photo-review');
     await expect(review).toBeVisible();
     await expect(review.getByTestId('photo-candidate')).toBeVisible();
@@ -169,6 +170,7 @@ test.describe('F12 · motor fotográfico do Marcos', () => {
     await page.getByRole('button', { name: /Revisar propostas/ }).first().click();
     const gensBefore = calls.filter((c) => c.action === 'generate').length;
     const [before] = await sql<Record<string, unknown>>(`select * from user_posts where id='${piece.id}'`);
+    await page.getByTestId('photo-review-toggle').locator('summary').click();
     await page.getByTestId('marcos-photo-review').getByTestId('photo-reject').click();
     if (repeatImage) {
       await expect(page.getByText('A Hive devolveu uma imagem já existente.', { exact: false })).toBeVisible({ timeout: 60_000 });

@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { acjCycleApi } from '@/lib/acj/api';
 import { acjCirculationAlerts } from '@/lib/acj/circulation';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   addDays, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameDay, isSameMonth,
   isToday, parseISO, startOfMonth, startOfWeek,
@@ -49,7 +49,7 @@ import {
 } from '@/lib/schedule';
 import {
   PLATFORM_COLORS, PLATFORM_LABELS, type BeeEditorial, type Campaign, type CampaignCycle,
-  type DistributionPrefs, type Platform, type PostMetrics, type SocialAccount, type UserPost,
+  igAccessExpired, type DistributionPrefs, type Platform, type PostMetrics, type SocialAccount, type UserPost,
 } from '@/types';
 import { cn } from '@/lib/utils';
 import { planDistribution, distributionProblems, parseSlot, type DistributionRule, type DistributionSuggestion } from '@/lib/distribution';
@@ -883,6 +883,13 @@ export function Agenda() {
       </header>
 
       <CampaignTimeline campaigns={campaigns.filter((c) => c.status !== 'draft')} lens={lens} onLens={setLens} />
+
+      {accounts.some(igAccessExpired) && (
+        <section role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/40 bg-destructive/5 p-4 text-sm" data-testid="agenda-ig-expired">
+          <p>O acesso ao Instagram ({accounts.filter(igAccessExpired).map((a) => a.handle ?? a.label).join(', ')}) venceu em {new Date(accounts.find(igAccessExpired)!.instagram_token_expires_at!).toLocaleDateString('pt-BR')}. O que está agendado nessas contas não é publicado até você reconectar.</p>
+          <Button asChild size="sm" variant="outline"><Link to="/configuracoes">Reconectar em Configurações</Link></Button>
+        </section>
+      )}
 
       <RepeatAlerts posts={posts.filter((p) => (!lens || p.campaign_id === lens) && (p.status === 'scheduled' || p.status === 'approved'))} onAudited={() => void load()} onOpen={(id) => setSelectedId(id)} />
 
