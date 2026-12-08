@@ -1,10 +1,11 @@
 // Compositor da Hive — M03 (Conceito / Lente). Diagramas geométricos que tornam
 // visível uma ESTRUTURA necessária pra compreender a ideia (não decoram).
-// 4 variações, seguindo o board M03:
-//   A · Relação   — 2 polos + causalidade circular (arcos recíprocos)
-//   B · Camadas   — círculos concêntricos (visível → essência) sobre navy
-//   C · Movimento — 3 estados + conectores (quebra → transição → integração)
-//   D · Mapa      — hexágono das 6 Dimensões Sistêmicas + espiral no centro
+// 4 modelos (o estilo: fundo, título, operação), cada um com mais de uma FORMA de desenho:
+//   A · conectar    — relacao (2 polos, arcos recíprocos) · intersecao (2–3 círculos e o que nasce do encontro)
+//   B · aprofundar  — camadas (3–5 círculos concêntricos, sobre navy) · iceberg (o que aparece × o que fica escondido)
+//   C · transformar — movimento (2–4 estados em ordem) · ciclo (3–6, volta ao início) · contraste (de → para)
+//   D · integrar    — mapa (3–6 partes, espiral no centro) · convergencia (forças → resultado) · matriz (2×2)
+// A forma vem da peça (hive-decide, `diagram.form`); sem ela vale a forma própria do modelo.
 //
 // Vocabulário: ponto, linha, círculo, plano, camadas, conectores, números,
 // tipografia, espaço negativo, espiral. Playfair nos títulos, Inter no apoio.
@@ -14,7 +15,7 @@
 // NÃO altera o texto (EDITORIAL_LOCKED). Feed 1080x1350 (IG + LinkedIn).
 
 import { layoutText } from '@/lib/templates/layout';
-import { organizeLayerDiagram } from './diagramConnections';
+import { layerConnector, organizeLayerDiagram } from './diagramConnections';
 import type { M01Recipe, DesignLayer } from './composeM01';
 
 const FONT_SERIF = 'Playfair Display';
@@ -32,11 +33,15 @@ export interface ComposeM03Input {
 }
 /** Conteúdo do diagrama escrito para a peça (hive-decide). Sem ele, vale o exemplo da receita. */
 export interface DiagramContent {
+  form?: string; items?: Array<{ nome: string; desc?: string }>; center?: string; above?: number;
+  axes?: { x?: string; y?: string }; sides?: { a?: string; b?: string };
   poleA?: string; poleB?: string; support?: string;
+  // formato anterior às formas (decisões já gravadas)
   layers?: Array<{ nome: string; desc: string }>;
   states?: Array<{ nome: string; desc: string }>;
   nodes?: Array<{ nome: string; desc: string }>;
 }
+const FORMS = ['relacao', 'intersecao', 'camadas', 'iceberg', 'movimento', 'ciclo', 'contraste', 'mapa', 'convergencia', 'matriz'];
 
 interface DiagramData {
   poleA?: string; poleB?: string; support?: string;
@@ -152,24 +157,52 @@ export function composeM03(input: ComposeM03Input): ComposedSlide {
 
   // --- Diagrama ---
   const dg = layers.find((l) => l.role === 'diagram');
-  const kind = String((dg?.source as Record<string, unknown>)?.kind ?? '');
+  const ownKind = String((dg?.source as Record<string, unknown>)?.kind ?? '');
+  // A forma escolhida para a peça prevalece sobre a do modelo; forma desconhecida cai na do modelo.
+  const kind = diagram?.form && FORMS.includes(diagram.form) ? diagram.form : ownKind;
   const sample = ((dg?.source as Record<string, unknown>)?.data ?? {}) as DiagramData;
+  const items = (diagram?.items ?? []).map((i) => ({ nome: String(i.nome ?? ''), desc: String(i.desc ?? '') }));
+  const rings = diagram?.layers ?? (kind === 'camadas' ? items : []);
+  const steps = diagram?.states ?? (kind === 'movimento' ? items : []);
+  const parts = diagram?.nodes ?? (kind === 'mapa' ? items : []);
   // Os dados da receita são o exemplo de forma; o conteúdo vem da peça quando a Hive o escreveu.
   const data: DiagramData = {
     ...sample,
-    ...(diagram?.layers?.length === 4 ? { layers: diagram.layers } : {}),
-    ...(diagram?.states?.length === 3 ? { support: diagram.support ?? '',
-      states: diagram.states.map((s, i) => ({ ...s, n: String(i + 1), cor: sample.states?.[i]?.cor ?? ['neutro', 'laranja', 'azul'][i] })) } : {}),
-    ...(diagram?.nodes && diagram.nodes.length >= 4 ? { nodes: diagram.nodes.map((n, i, all) => ({ ...n, angle: ((all.length % 2 ? 90 : 90 + 180 / all.length) - i * 360 / all.length + 360) % 360 })) } : {}), // polígono regular e simétrico
+    ...(rings.length >= 3 && rings.length <= 5 ? { layers: rings } : {}),
+    ...(steps.length >= 2 && steps.length <= 4 ? { support: diagram?.support ?? '',
+      states: steps.map((s, i, all) => ({ ...s, n: String(i + 1), cor: i === all.length - 1 ? 'azul' : i === all.length - 2 ? 'laranja' : 'neutro' })) } : {}),
+    ...(parts.length >= 3 ? { nodes: parts.map((n, i, all) => ({ ...n, angle: ((all.length % 2 ? 90 : 90 + 180 / all.length) - i * 360 / all.length + 360) % 360 })) } : {}), // polígono regular e simétrico
   };
-  const geo = (dg?.geometry ?? {}) as Record<string, unknown>;
+  // A geometria da receita só vale para a forma própria do modelo.
+  const geo = (kind === ownKind ? dg?.geometry ?? {} : {}) as Record<string, unknown>;
+  const solid = onDark ? creme : azul, onSolid = onDark ? azul : creme;
+  const tint = (a: number) => (onDark ? `rgba(239,232,219,${a})` : `rgba(28,46,74,${a})`);
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const serif = (t: string, left: number, top: number, w: number, fs: number, fill: string, italic = false): object => ({
+    type: 'Textbox', version: '6.0.0', text: t, left, top, width: w, fontSize: fs, fontFamily: FONT_SERIF,
+    fontWeight: italic ? 'normal' : 'bold', ...(italic ? { fontStyle: 'italic' } : {}), fill, textAlign: 'center', selectable: false,
+  });
+  const shape = (path: string, fill: string, stroke: string): object => ({ type: 'Path', version: '6.0.0', path, fill, stroke, strokeWidth: 1.5, selectable: false });
+  const centerSpiral = (cx: number, cy: number) => {
+    const cs = W * 0.085, csc = cs / SPIRAL_NATIVE;
+    objects.push({
+      type: 'Image', version: '6.0.0', src: spiralUrl, crossOrigin: 'anonymous',
+      left: Math.round(cx - cs / 2), top: Math.round(cy - cs / 2), scaleX: csc, scaleY: csc,
+      name: 'bee-spiral-center', filters: [{ type: 'BlendColor', color: laranja, mode: 'tint', alpha: 1 }],
+    });
+  };
+  // divisor curto + frase de apoio em itálico (fecho do Movimento e do Contraste)
+  const closing = (t?: string) => {
+    objects.push(line(pctW(42), pctH(74), pctW(58), pctH(74), cinza, 1.5));
+    if (t) objects.push(serif(t, pctW(18), Math.round(pctH(77)), pctW(64), Math.round(W * 0.026), solid, true));
+  };
 
   if (kind === 'relacao') {
     const cy = pctH(geo.cy ?? 52);
     const r = pctW(geo.r ?? 9);
     const ax = pctW(38), bx = pctW(62);
-    const poleA = (diagram?.poleA || data.poleA || 'A');
-    const poleB = (diagram?.poleB || data.poleB || 'B');
+    const poleA = (diagram?.poleA || (diagram?.form === 'relacao' && items[0]?.nome) || data.poleA || 'A');
+    const poleB = (diagram?.poleB || (diagram?.form === 'relacao' && items[1]?.nome) || data.poleB || 'B');
     // linha pontilhada de base entre os polos
     objects.push(line(ax + r, cy, bx - r, cy, cinza, 1.5, true));
     // arco superior A -> B (azul)
@@ -193,19 +226,18 @@ export function composeM03(input: ComposeM03Input): ComposedSlide {
   if (kind === 'camadas') {
     const cx = pctW(geo.cx ?? 37), cy = pctH(58);
     const R = pctW(geo.r_outer ?? 27);
-    const radii = [R, R * 0.72, R * 0.47, R * 0.25];
-    const fills = onDark
-      ? ['rgba(239,232,219,0.06)', 'rgba(239,232,219,0.11)', 'rgba(239,232,219,0.18)', 'rgba(239,232,219,0.28)']
-      : ['rgba(28,46,74,0.06)', 'rgba(28,46,74,0.11)', 'rgba(28,46,74,0.18)', 'rgba(28,46,74,0.28)'];
-    radii.forEach((rr, i) => objects.push({...circle(cx, cy, rr, fills[i], onDark ? 'rgba(239,232,219,0.18)' : 'rgba(28,46,74,0.18)', 1),name:`diagram-ring-${i}`}));
+    const items = data.layers ?? [];
+    const n = items.length || 4;
+    const radii = n === 4 ? [R, R * 0.72, R * 0.47, R * 0.25] : items.map((_, i) => R * (1 - (0.75 * i) / (n - 1)));
+    const alphas = n === 4 ? [0.06, 0.11, 0.18, 0.28] : items.map((_, i) => +(0.06 + (0.22 * i) / (n - 1)).toFixed(2));
+    radii.forEach((rr, i) => objects.push({...circle(cx, cy, rr, tint(alphas[i]), tint(0.18), 1),name:`diagram-ring-${i}`}));
     objects.push({...circle(cx, cy, R * 0.07, laranja),name:'diagram-core'}); // núcleo (essência)
     // rótulos à direita, com conector até a borda de cada anel
-    const items = data.layers ?? [];
     const lx = pctW(60);
     items.forEach((it, i) => {
-      const ly = cy - R * 0.66 + i * (R * 0.62);
+      const ly = cy - R * 0.66 + i * ((R * 1.86) / (n - 1));
       const ringR = radii[i];
-      objects.push({...line(cx + ringR, cy - ringR * 0.35 + i * 4, lx - pctW(2), ly + Math.round(W * 0.02), onDark ? 'rgba(239,232,219,0.35)' : 'rgba(28,46,74,0.3)', 1.2),name:`diagram-connector-${i}`,beeConnector:{from:i===3?'diagram-core':`diagram-ring-${i}`,to:`diagram-label-${i}`,angle:[-55,-20,0,65][i],lane:i,route:'elbow'}});
+      objects.push({...line(cx + ringR, cy - ringR * 0.35 + i * 4, lx - pctW(2), ly + Math.round(W * 0.02), onDark ? 'rgba(239,232,219,0.35)' : 'rgba(28,46,74,0.3)', 1.2),name:`diagram-connector-${i}`,beeConnector:layerConnector(i,n)});
       objects.push({...label(it.nome, lx, ly, pctW(34), Math.round(W * 0.026), inkTitle, 'left', '600'),name:`diagram-label-${i}`});
       objects.push({...label(it.desc, lx, ly + Math.round(W * 0.03), pctW(34), Math.round(W * 0.019), mutedBody, 'left'),name:`diagram-description-${i}`});
     });
@@ -214,8 +246,9 @@ export function composeM03(input: ComposeM03Input): ComposedSlide {
   if (kind === 'movimento') {
     const cy = pctH(geo.cy ?? 44);
     const r = pctW(geo.r ?? 7);
-    const xs = [pctW(28), pctW(50), pctW(72)];
     const states = data.states ?? [];
+    const gap = Math.min(states.length === 2 ? 30 : 22, 64 / Math.max(1, states.length - 1)); // % da largura entre os centros
+    const xs = states.map((_, i) => pctW(50 + gap * (i - (states.length - 1) / 2)));
     const colorOf = (c: string) => (c === 'laranja' ? laranja : c === 'azul' ? azul : cinza);
     // conectores entre os estados
     for (let i = 0; i < xs.length - 1; i++) {
@@ -225,20 +258,11 @@ export function composeM03(input: ComposeM03Input): ComposedSlide {
     states.forEach((st, i) => {
       objects.push(circle(xs[i], cy, r, colorOf(st.cor)));
       // número/nome/descrição sob o círculo
-      const cw = pctW(21), lx = xs[i] - cw / 2; // os centros ficam a 22% um do outro: com 26% as descrições se sobrepunham
+      const cw = pctW(Math.min(21, gap - 1)), lx = xs[i] - cw / 2; // a caixa cabe no intervalo entre os centros: mais larga, as descrições se sobrepunham
       objects.push(label(`${st.n}. ${st.nome.toUpperCase()}`, lx, Math.round(cy + r + pctH(3)), cw, Math.round(W * 0.021), azul, 'center', '700'));
       objects.push(label(st.desc, lx, Math.round(cy + r + pctH(6.2)), cw, Math.round(W * 0.018), mutedBody, 'center'));
     });
-    // divisor + apoio (espiral de aprendizagens)
-    objects.push(line(pctW(42), pctH(74), pctW(58), pctH(74), cinza, 1.5));
-    if (data.support) {
-      objects.push({
-        type: 'Textbox', version: '6.0.0', text: data.support,
-        left: pctW(18), top: Math.round(pctH(77)), width: pctW(64),
-        fontSize: Math.round(W * 0.026), fontFamily: FONT_SERIF, fontWeight: 'normal', fontStyle: 'italic',
-        fill: azul, textAlign: 'center', selectable: false,
-      });
-    }
+    closing(data.support);
   }
 
   if (kind === 'mapa') {
@@ -266,17 +290,124 @@ export function composeM03(input: ComposeM03Input): ComposedSlide {
       objects.push(label(n.nome, lx, p.y - Math.round(W * 0.026), lw, Math.round(W * 0.022), azul, align, '600'));
       objects.push(label(n.desc, lx, p.y + Math.round(W * 0.004), lw, Math.round(W * 0.016), mutedBody, align));
     }
-    // espiral no centro (assinatura do sistema)
-    const cs = W * 0.085, csc = cs / SPIRAL_NATIVE;
-    objects.push({
-      type: 'Image', version: '6.0.0', src: spiralUrl, crossOrigin: 'anonymous',
-      left: Math.round(cx - cs / 2), top: Math.round(cy - cs / 2), scaleX: csc, scaleY: csc,
-      name: 'bee-spiral-center', filters: [{ type: 'BlendColor', color: laranja, mode: 'tint', alpha: 1 }],
+    centerSpiral(cx, cy); // espiral no centro (assinatura do sistema)
+  }
+
+  // ---------- Formas novas: mesmo vocabulário (ponto, linha, círculo, espiral), outra estrutura ----------
+  if (kind === 'intersecao') {
+    const n = items.length, cx = pctW(50), cy = pctH(n === 3 ? 58 : 56);
+    const r = pctW(n === 3 ? 14.5 : 15), d = r * (n === 3 ? 0.7 : 0.62);
+    const cs = n === 3 ? [90, 210, 330].map((a) => ({ x: cx + d * Math.cos(rad(a)), y: cy - d * Math.sin(rad(a)), a }))
+      : [{ x: cx - d, y: cy, a: 180 }, { x: cx + d, y: cy, a: 0 }];
+    const bottom = Math.max(...cs.map((c) => c.y)) + r;
+    cs.forEach((c) => objects.push(circle(c.x, c.y, r, tint(0.06), tint(0.55), 2)));
+    objects.push(line(cx, cy, cx, bottom + pctH(1.4), tint(0.4), 1.5, true));
+    objects.push(circle(cx, cy, W * 0.011, laranja));
+    const fs = Math.round(W * 0.022), out = n === 3 ? 0.455 : 0.42;
+    // cada nome fica na parte do círculo que não se sobrepõe às outras
+    cs.forEach((c, i) => objects.push(label(items[i]?.nome ?? '', c.x + out * r * Math.cos(rad(c.a)) - r * 0.6, c.y - out * r * Math.sin(rad(c.a)) - fs * 0.6, r * 1.2, fs, inkTitle, 'center', '600')));
+    objects.push(serif(diagram?.center ?? '', pctW(20), Math.round(bottom + pctH(2)), pctW(60), Math.round(W * 0.03), inkTitle));
+    if (diagram?.support) objects.push(serif(diagram.support, pctW(18), Math.round(pctH(80)), pctW(64), Math.round(W * 0.023), mutedBody, true));
+  }
+
+  if (kind === 'iceberg') {
+    const n = items.length, above = Math.max(1, Math.min(n - 1, 2, num(diagram?.above, 1))), below = n - above;
+    const cx = pctW(30), yL = pctH(52);
+    const px = (p: number) => Math.round(cx + pctW(p)), py = (p: number) => Math.round(yL + pctH(p));
+    objects.push(shape(`M ${px(-7)} ${yL} L ${px(7.5)} ${yL} L ${px(13)} ${py(9)} L ${px(8)} ${py(21)} L ${px(-1)} ${py(27.5)} L ${px(-10)} ${py(17)} L ${px(-13)} ${py(6)} Z`, tint(0.1), tint(0.4)));
+    objects.push(shape(`M ${px(-7)} ${yL} L ${px(-2.5)} ${py(-8.5)} L ${px(2)} ${py(-5)} L ${px(7.5)} ${yL} Z`, tint(0.3), tint(0.55)));
+    objects.push(line(pctW(8), yL, pctW(92), yL, tint(0.45), 1.5, true)); // linha d'água
+    const lx = pctW(56), lw = pctW(36), fsN = Math.round(W * 0.026), fsD = Math.round(W * 0.019);
+    items.forEach((it, i) => {
+      const k = i - above; // posição entre os itens submersos
+      const anchor = i < above ? { x: px(above === 1 ? 0 : -2 + 5 * i), y: py(above === 1 ? -4.5 : -6.5 + 4 * i) } : { x: px(2), y: py(4 + (k * 18) / Math.max(1, below - 1)) };
+      const top = i < above ? yL - pctH(above === 1 ? 7.5 : 15.6 - 8 * i) : yL + pctH(2.5 + k * Math.min(8.5, 26 / below));
+      objects.push(line(anchor.x, anchor.y, lx - pctW(1.5), top + fsN * 0.6, tint(0.3), 1.2));
+      objects.push(circle(anchor.x, anchor.y, W * 0.006, i === n - 1 ? laranja : solid));
+      objects.push(label(it.nome, lx, top, lw, fsN, inkTitle, 'left', '600'));
+      objects.push(label(it.desc, lx, top + Math.round(W * 0.03), lw, fsD, mutedBody, 'left'));
+    });
+  }
+
+  if (kind === 'ciclo') {
+    const n = items.length, cx = pctW(50), cy = pctH(59), R = pctW(19), nodeR = W * 0.032;
+    const pos = (deg: number) => ({ x: cx + R * Math.cos(rad(deg)), y: cy - R * Math.sin(rad(deg)) });
+    objects.push(circle(cx, cy, R, '', tint(0.35), 1.5));
+    const lw = pctW(22), fsN = Math.round(W * 0.022), fsD = Math.round(W * 0.016);
+    items.forEach((it, i) => {
+      const a = 90 - (i * 360) / n, p = pos(a), half = a - 180 / n, m = pos(half); // sentido horário, a partir do topo
+      objects.push(arrowHead(m.x, m.y, Math.atan2(Math.cos(rad(half)), Math.sin(rad(half))), W * 0.017, laranja));
+      objects.push(circle(p.x, p.y, nodeR, solid));
+      objects.push(serif(String(i + 1), p.x - nodeR, p.y - W * 0.0165, nodeR * 2, Math.round(W * 0.028), onSolid));
+      const c = Math.cos(rad(a)), s = Math.sin(rad(a));
+      if (Math.abs(c) < 0.2) { // topo ou base: rótulo centrado acima ou abaixo do nó
+        const top = s > 0 ? p.y - nodeR - fsN * 1.35 - fsD * 1.6 : p.y + nodeR + fsN * 0.45;
+        const tw = pctW(44);
+        objects.push(label(it.nome, p.x - tw / 2, top, tw, fsN, inkTitle, 'center', '600'));
+        objects.push(label(it.desc, p.x - tw / 2, top + fsN * 1.35, tw, fsD, mutedBody, 'center'));
+      } else {
+        const lx = c > 0 ? p.x + nodeR + pctW(1.2) : p.x - nodeR - pctW(1.2) - lw, align = c > 0 ? 'left' : 'right';
+        objects.push(label(it.nome, lx, p.y - Math.round(W * 0.026), lw, fsN, inkTitle, align, '600'));
+        objects.push(label(it.desc, lx, p.y + Math.round(W * 0.004), lw, fsD, mutedBody, align));
+      }
+    });
+    centerSpiral(cx, cy);
+  }
+
+  if (kind === 'contraste') {
+    const n = items.length, top = pctH(n > 3 ? 45 : 47), step = pctH(n > 3 ? 7.6 : 8.8);
+    const fs = Math.round(W * 0.024), colW = pctW(31), fsH = Math.round(W * 0.015);
+    const head = (t: string, left: number, align: string) => objects.push({ ...label(t.toUpperCase(), left, top - pctH(6.2), colW, fsH, mutedBody, align, '700'), charSpacing: 200 });
+    head(diagram?.sides?.a || 'De', pctW(10), 'right');
+    head(diagram?.sides?.b || 'Para', pctW(59), 'left');
+    items.forEach((it, i) => {
+      const y = top + i * step;
+      objects.push(label(it.nome, pctW(10), y - fs * 0.6, colW, fs, mutedBody, 'right'));
+      objects.push(circle(pctW(44.5), y, W * 0.006, '', tint(0.5), 1.5));
+      objects.push(line(pctW(44.5) + W * 0.006, y, pctW(54.5), y, tint(0.4), 1.5));
+      objects.push(arrowHead(pctW(55.5), y, 0, W * 0.014, laranja));
+      objects.push(label(it.desc, pctW(59), y - fs * 0.6, colW, fs, inkTitle, 'left', '600'));
+    });
+    closing(diagram?.support);
+  }
+
+  if (kind === 'convergencia') {
+    const n = items.length, tx = pctW(74), ty = pctH(59), r = pctW(10), dotX = pctW(42);
+    const y0 = pctH(44), y1 = pctH(74);
+    items.forEach((it, i) => {
+      const y = y0 + (i * (y1 - y0)) / Math.max(1, n - 1), ang = Math.atan2(ty - y, tx - dotX);
+      objects.push(line(dotX, y, tx - (r + W * 0.012) * Math.cos(ang), ty - (r + W * 0.012) * Math.sin(ang), tint(0.35), 1.5));
+      objects.push(circle(dotX, y, W * 0.008, solid));
+      objects.push(label(it.nome, pctW(7), y - Math.round(W * 0.03), pctW(32), Math.round(W * 0.022), inkTitle, 'right', '600'));
+      objects.push(label(it.desc, pctW(7), y + Math.round(W * 0.002), pctW(32), Math.round(W * 0.016), mutedBody, 'right'));
+    });
+    objects.push(circle(tx, ty, r + W * 0.012, '', laranja, 2));
+    objects.push(circle(tx, ty, r, solid));
+    const c = diagram?.center ?? '', fsC = Math.round(W * (c.length > 9 ? 0.022 : 0.026));
+    objects.push(serif(c, tx - r + 6, ty - fsC * 0.6, r * 2 - 12, fsC, onSolid));
+  }
+
+  if (kind === 'matriz') {
+    const cx = pctW(50), cy = pctH(59), hw = pctW(37), hh = pctH(18.5);
+    objects.push(line(cx - hw, cy, cx + hw, cy, tint(0.45), 1.5));
+    objects.push(line(cx, cy + hh, cx, cy - hh, tint(0.45), 1.5));
+    objects.push(arrowHead(cx + hw + W * 0.008, cy, 0, W * 0.014, solid));
+    objects.push(arrowHead(cx, cy - hh - W * 0.008, -Math.PI / 2, W * 0.014, solid));
+    const fsA = Math.round(W * 0.015);
+    objects.push({ ...label((diagram?.axes?.x ?? '').toUpperCase(), cx + hw - pctW(32), cy + pctH(0.9), pctW(32), fsA, mutedBody, 'right', '700'), charSpacing: 160 });
+    objects.push({ ...label((diagram?.axes?.y ?? '').toUpperCase(), cx + pctW(1.6), cy - hh - pctH(0.6), pctW(36), fsA, mutedBody, 'left', '700'), charSpacing: 160 });
+    const qw = pctW(31);
+    items.slice(0, 4).forEach((it, i) => { // ordem: y alto/x baixo, y alto/x alto, y baixo/x baixo, y baixo/x alto
+      const x = cx + (i % 2 ? hw / 2 : -hw / 2), y = cy + (i < 2 ? -hh / 2 : hh / 2);
+      if (i === 1) objects.push(circle(x, y - pctH(4.8), W * 0.007, laranja));
+      objects.push(label(it.nome, x - qw / 2, y - pctH(3.2), qw, Math.round(W * 0.024), inkTitle, 'center', '600'));
+      objects.push(label(it.desc, x - qw / 2, y - pctH(0.3), qw, Math.round(W * 0.017), mutedBody, 'center'));
     });
   }
 
   // --- Assinatura: espiral laranja + MARCOS PICCINI no rodapé (não no D central) ---
-  if (kind !== 'mapa') {
+  const centered = kind === 'mapa' || kind === 'ciclo';
+  if (!centered) {
     const s = W * 0.042, sc = s / SPIRAL_NATIVE;
     objects.push({
       type: 'Image', version: '6.0.0', src: spiralUrl, crossOrigin: 'anonymous',
@@ -287,10 +418,10 @@ export function composeM03(input: ComposeM03Input): ComposedSlide {
   const nameFs = Math.round(W * 0.015);
   objects.push({
     type: 'Textbox', version: '6.0.0', text: 'MARCOS PICCINI',
-    left: Math.round(W * 0.25), top: Math.round(pctH(kind === 'mapa' ? 90 : 91) - nameFs / 2), width: Math.round(W * 0.5),
+    left: Math.round(W * 0.25), top: Math.round(pctH(centered ? 90 : 91) - nameFs / 2), width: Math.round(W * 0.5),
     fontSize: nameFs, fontFamily: FONT_SANS, fontWeight: '600',
     fill: onDark ? creme : azul, textAlign: 'center', charSpacing: 360, name: 'signature', selectable: false,
   });
 
-  return kind==='camadas'&&data.layers?.length===4?organizeLayerDiagram({version:'6.0.0',background,objects},W,H,'M03-B') as ComposedSlide:{ version: '6.0.0', background, objects };
+  return kind==='camadas'&&(data.layers?.length??0)>=3?organizeLayerDiagram({version:'6.0.0',background,objects},W,H,'M03-B') as ComposedSlide:{ version: '6.0.0', background, objects };
 }
