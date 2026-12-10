@@ -3,6 +3,8 @@
 import { MarcosPhotoReview } from '@/components/hive/MarcosPhotoReview';
 import { AcjChip } from '@/components/acj/AcjChip';
 import { PieceActionsPanel, type ExternalRequest } from '@/components/pieces/PieceActionsPanel';
+import { ApprovalNote } from '@/components/pieces/ApprovalNote';
+import { sendApprovalNote } from '@/lib/approval';
 import { PiecePlanPanel } from '@/components/sequence/PiecePlanPanel';
 import { SequenceWorkspace } from '@/components/sequence/SequenceWorkspace';
 import { planApi } from '@/lib/sequence/service';
@@ -88,6 +90,9 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
   const [variantNames, setVariantNames] = useState<Record<string, string>>({});
   // Pedido da revisão da foto ("gerar outra") → proposta de troca de imagem no painel de ações.
   const [photoRequest, setPhotoRequest] = useState<ExternalRequest | null>(null);
+  // Comentário opcional de quem aprova; vale para a peça aberta e some ao trocar de tela.
+  const [note, setNote] = useState('');
+  useEffect(() => { setNote(''); }, [view]);
 
   const edName = useCallback((slug?: string | null) => editorials.find((e) => e.slug === slug)?.name, [editorials]);
   const accountLabel = (id?: string | null) => accounts.find((a) => a.id === id)?.label ?? 'Contas após aprovação';
@@ -478,6 +483,7 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
           {!isApproved && (
             <Button variant="accent" onClick={() => act('approve', async () => {
               const a = await approvePiece(piece);
+              sendApprovalNote(a, note, quote);
               approvedPiece(a);
             })} disabled={!!busy || !piece.rendered_slides?.slide1}>
               {busy === 'approve' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Aprovar peça
@@ -485,10 +491,11 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
           )}
         </div>
       </div>
+      {!isApproved && <ApprovalNote value={note} onChange={setNote} disabled={!!busy} />}
       {!isApproved && photoGenId && (
         <details className="rounded-2xl border bg-card p-3 text-sm" data-testid="photo-review-toggle"><summary className="cursor-pointer text-muted-foreground">Foto gerada por IA: comparar com as fotos reais</summary><div className="mt-3">
         <MarcosPhotoReview key={photoGenId} generationId={photoGenId} busy={!!busy} compact
-          onApprove={() => act('approve', async () => { const a = await approvePiece(piece); approvedPiece(a); })}
+          onApprove={() => act('approve', async () => { const a = await approvePiece(piece); sendApprovalNote(a, note, quote); approvedPiece(a); })}
           onRegenerate={(note) => setPhotoRequest({ action: 'swap_image', instruction: note || undefined, nonce: Date.now() })} />
         </div></details>
       )}

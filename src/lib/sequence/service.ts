@@ -251,6 +251,18 @@ export async function proposeText(post: UserPost, units: PostUnit[], req: { scop
   return { ...c, coherence };
 }
 
+// Uma página: a Hive traz até 3 alternativas e nada é gravado até o produtor escolher uma.
+// base = opção de onde ele quer partir ("gostei desta, mas...").
+export type TextOption = { title: string; body: string };
+export async function textOptions(post: UserPost, unit: PostUnit, instruction: string, base?: TextOption | null): Promise<TextOption[]> {
+  const r = await edge.sequenceScript<{ proposal: UnitCandidate['proposal']; options?: TextOption[] }>({ action: 'adjust_units', post_id: post.id, unit_ids: [unit.id], instruction, scope: 'units', ...(base ? { base } : {}) });
+  // A função publicada antes desta mudança devolve só `proposal`: vira a única opção.
+  const one = r.proposal?.units?.find((u) => u.id === unit.id);
+  const options = r.options?.length ? r.options : one ? [{ title: one.title ?? unit.title ?? '', body: one.body ?? unit.body ?? '' }] : [];
+  if (!options.length) throw new Error('A Hive não propôs mudança nesta página. Tente detalhar o pedido.');
+  return options;
+}
+
 // Trocar a imagem da CAPA: texto, template, ordem e demais páginas preservados.
 export async function proposeCoverImage(post: UserPost, units: PostUnit[], instruction?:string): Promise<UnitCandidate> {
   const cover = units.find((u) => u.layout === 'cover');

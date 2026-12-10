@@ -6,6 +6,8 @@ import { needsSequenceRender, sequenceReviewSnapshot } from '@/lib/sequence/visu
 import { SequenceRewrite } from './SequenceRewrite';
 import { Textarea } from '@/components/ui/textarea';
 import { SequencePageEditor, type PageEditMode } from './SequencePageEditor';
+import { ApprovalNote } from '@/components/pieces/ApprovalNote';
+import { sendApprovalNote } from '@/lib/approval';
 import type { PostUnit, UserPost } from '@/types';
 
 export function SequenceVisualReview({piece,units,onReload,onApproved,onTools,onChange}:{piece:UserPost;units:PostUnit[];onReload:()=>Promise<void>;onApproved:(p:UserPost)=>void;onTools:()=>void;onChange:(p:UserPost)=>void}) {
@@ -13,7 +15,7 @@ export function SequenceVisualReview({piece,units,onReload,onApproved,onTools,on
   const [error,setError]=useState<string|null>(null),[progress,setProgress]=useState<{done:number;total:number}|null>(null);
   const [rewrite,setRewrite]=useState(false);
   const [editing,setEditing]=useState<{id:string;mode:PageEditMode}|null>(null);
-  const [editingCaption,setEditingCaption]=useState(false),[caption,setCaption]=useState(piece.caption??'');
+  const [editingCaption,setEditingCaption]=useState(false),[caption,setCaption]=useState(piece.caption??''),[note,setNote]=useState('');
   useEffect(()=>setCaption(piece.caption??''),[piece.caption]);
   const snapshot=JSON.stringify(sequenceReviewSnapshot(piece,units));
   useEffect(()=>setConfirmed(false),[snapshot]);
@@ -39,7 +41,7 @@ export function SequenceVisualReview({piece,units,onReload,onApproved,onTools,on
   }
   async function approve(){
     setBusy(true);setError(null);
-    try{onApproved(await approveVisualSequence(piece,units));}
+    try{const approved=await approveVisualSequence(piece,units);sendApprovalNote(approved,note,[...units].sort((a,b)=>a.position-b.position)[0]?.title??'');onApproved(approved);}
     catch(e){setError((e as Error).message);await onReload().catch(()=>{});}
     finally{setBusy(false);}
   }
@@ -55,6 +57,8 @@ export function SequenceVisualReview({piece,units,onReload,onApproved,onTools,on
         {!locked&&<div className="flex flex-wrap gap-1">
           <Button size="sm" variant="outline" disabled={busy} onClick={()=>setEditing({id:u.id,mode:'text'})}>Ajustar texto</Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={()=>setEditing({id:u.id,mode:'visual'})}>Alterar visual</Button>
+          {/* Atalho direto para a arte: antes era abrir a página e procurar o botão lá dentro. */}
+          <Button size="sm" variant="outline" disabled={busy||!u.fabric_json} onClick={()=>setEditing({id:u.id,mode:'canvas'})} aria-label={`Editar na arte a página ${u.position}`}>Editar na arte</Button>
           {!readonly&&<Button size="sm" variant={u.review_status==='approved'?'outline':'ghost'} disabled={busy||needsSequenceRender(u)} onClick={()=>void markPage(u)} aria-label={`Marcar página ${u.position} como ${u.review_status==='approved'?'não revisada':'revisada'}`}>{u.review_status==='approved'?<Check className="h-3 w-3"/>:null}{u.review_status==='approved'?'Revisada':'Marcar revisada'}</Button>}
         </div>}
         {u.error&&<details className="text-xs text-destructive"><summary>Ver motivo da falha</summary><p>{u.error}</p></details>}
@@ -70,6 +74,7 @@ export function SequenceVisualReview({piece,units,onReload,onApproved,onTools,on
     {!readonly&&<div className="space-y-3">
       <p className="text-xs text-muted-foreground">Marque as páginas revisadas acima ou confirme a revisão do conjunto abaixo. A aprovação final é uma só e não agenda o post.</p>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy||!units.length||pending.length>0} onChange={e=>setConfirmed(e.target.checked)}/>Revisei o texto e todas as imagens desta sequência.</label>
+      <ApprovalNote value={note} onChange={setNote} disabled={busy}/>
       <Button variant="accent" disabled={busy||editingCaption||(!confirmed&&!reviewed)||!units.length||pending.length>0} onClick={()=>void approve()} data-testid="visual-sequence-approve">{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Check className="h-4 w-4"/>}Aprovar {label}</Button>
     </div>}
     <Button variant="link" size="sm" disabled={busy} onClick={()=>readonly?onTools():setRewrite(true)} data-testid="visual-review-tools">{readonly?'Ver detalhes e exportação':'Reformular roteiro completo'}</Button>

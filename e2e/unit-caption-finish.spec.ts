@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { joinCaption, pickHashtags, splitCaption } from '../supabase/functions/_shared/caption-finish.ts';
+import { IG_CAPTION_MAX, joinCaption, pickHashtags, splitCaption, trimCaption } from '../supabase/functions/_shared/caption-finish.ts';
 
 const SIGNATURE = ['#LiderancaSistemica', '#CocriandoNovasRealidades', '#CocriandoasOrganizacoesdoFuturo', '#epossivel', '#TACC'];
 
@@ -24,5 +24,18 @@ test.describe('unit · acabamento da legenda', () => {
   test('a legenda volta montada com uma linha em branco antes das hashtags', () => {
     expect(joinCaption('Texto.', ['#a', '#b'])).toBe('Texto.\n\n#a #b');
     expect(joinCaption('Texto.', [])).toBe('Texto.');
+  });
+
+  // 10/12: o fluxo do acervo (sequence-script) entregava legenda de 1.300 caracteres no Instagram.
+  test('a legenda longa fica com frases inteiras do começo, dentro do limite', () => {
+    expect(trimCaption('Curta e pronta.', IG_CAPTION_MAX)).toBe('Curta e pronta.');
+    const long = 'A reunião começa com uma agenda oculta.\n\nO grupo percebe antes da primeira fala! E reage ao controle, não à pauta. ' + 'Frase que sobra no fim. '.repeat(30);
+    const out = trimCaption(long, 120);
+    expect(out).toBe('A reunião começa com uma agenda oculta.\n\nO grupo percebe antes da primeira fala! E reage ao controle, não à pauta.');
+    expect(trimCaption(long, IG_CAPTION_MAX).length).toBeLessThanOrEqual(IG_CAPTION_MAX);
+    const endless = 'palavra '.repeat(200).trim();
+    const cut = trimCaption(endless, 50);
+    expect(cut.length).toBeLessThanOrEqual(50);
+    expect(cut.endsWith('palavra…')).toBe(true);
   });
 });

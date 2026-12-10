@@ -45,7 +45,7 @@ export async function visualChoices(text: string, decision: Record<string, unkno
       const slide = recipe.manifestacao_id === 'M03' ? composeM03({...base,diagram:decision?.diagram as DiagramContent})
         : recipe.manifestacao_id === 'M02' ? composeM02({...base,subtitle:decision?.subtitle as string|null,asset})
         : composeM01({...base,assets,layout:kind==='bg'?await analyzeTextZone(pickM01BgUrl(recipe,assets,text)):null});
-      const url = await renderFabricToDataUrl(slide,{width:canvas.w,height:canvas.h,multiplier:.2,format:'jpeg'});
+      const url = await renderFabricToDataUrl(slide,{width:canvas.w,height:canvas.h,multiplier:.3,format:'jpeg'});
       if (!url) throw new Error('Prévia indisponível.');
       if (!choice.error) choice.url = url;
       })(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('A prévia demorou para carregar. Tente abrir os formatos novamente.')),10000);})]);
