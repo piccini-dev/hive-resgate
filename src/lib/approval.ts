@@ -2,7 +2,9 @@
 // SERVIDOR gravou. As revisões são mescladas no banco (merge_post_review) — nunca o
 // metadata inteiro de uma cópia antiga — e levam a impressão digital do texto apresentado:
 // se o texto mudou no meio (outra aba, autosave), o banco recusa em vez de aprovar a versão nova.
+import { toast } from 'sonner';
 import { db } from './db';
+import { edge } from './edge';
 import type { UserPost } from '@/types';
 
 export type ReviewField = 'titulo' | 'legenda';
@@ -30,4 +32,15 @@ export async function approvePieceOnServer(postId: string, rendered?: string | n
 // Publicação feita fora da Hive: registra como resultado confirmado (substitui status 'published' direto).
 export async function registerManualPublication(postId: string, url?: string | null): Promise<UserPost> {
   return one(await db.rpc<UserPost | UserPost[]>('register_manual_publication', { p_post: postId, p_url: url ?? null }));
+}
+
+// Comentário opcional do produtor ao aprovar (pedido do Marcos, 10/12): vira lição pelo mesmo
+// contrato das Observações do Coach (learn-from-feedback) e orienta os próximos posts.
+// Não bloqueia: a peça já está aprovada quando isto roda.
+export function sendApprovalNote(piece: UserPost, note: string, quote: string): void {
+  const text = note.trim();
+  if (!text) return;
+  void edge.learnFromFeedback({ post_id: piece.id, feedback_text: text, quote_original: quote, caption_original: piece.caption ?? '', editorial_slug: (piece.metadata?.editorial_slug as string | undefined) ?? null, platform: piece.platform, facet_focus: 'ambos' })
+    .then((r) => toast[r.learnings?.length ? 'success' : 'info'](r.learnings?.length ? 'Comentário registrado. A Hive usa nos próximos posts.' : 'Comentário recebido, mas não virou lição. Diga o que repetir ou evitar nos próximos.'))
+    .catch(() => toast.error('A peça foi aprovada, mas o comentário não foi registrado. Você pode escrever de novo em Coach › Observações.'));
 }

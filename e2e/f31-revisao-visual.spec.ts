@@ -73,6 +73,27 @@ test.describe('F31 · revisão compacta e regras visuais',()=>{
     for(let i=0;i<objects.length;i++)if(i!==0&&i!==Number(id))expect(objects[i]).toEqual(art.objects[i]);
   });
 
+  // Pedido do Marcos (10/12): com uma proposta só, restava aceitar ou descartar; e a capa de uma frase voltava com subtítulo.
+  test('ajustar texto traz opções: pedir outras a partir de uma e usar a escolhida, sem tocar no resto',async({page})=>{
+    const f=await setup(page),calls:Record<string,unknown>[]=[];
+    await mockEdge(page,'sequence-script',b=>({success:true,unit_ids:b.unit_ids,proposal:{units:[]},options:b.base?[{title:'Opção D',body:''}]:[{title:'Opção A',body:''},{title:'Opção B',body:''},{title:'Opção C',body:''}]}),calls);
+    await open(page,f.url);await page.getByTestId('visual-review-page').first().getByRole('button',{name:'Ajustar texto',exact:true}).click();
+    const dialog=page.getByRole('dialog'),ask=dialog.getByRole('textbox',{name:'Pedido de ajuste desta página',exact:true});
+    await ask.fill('Quero uma abertura mais forte.');await dialog.getByRole('button',{name:'Pedir sugestão à Hive',exact:true}).click();
+    await expect(dialog.getByTestId('text-option')).toHaveCount(3);
+    expect((await sql<PostUnit>(`select * from post_units where id='${f.units[0].id}'`))[0]).toEqual(f.units[0]);
+    await dialog.getByTestId('text-option').nth(1).getByRole('button',{name:'Pedir outras a partir desta',exact:true}).click();
+    await expect(dialog.getByTestId('text-base')).toContainText('Opção B');
+    await ask.fill('Mais curta.');await dialog.getByRole('button',{name:'Pedir sugestão à Hive',exact:true}).click();
+    await expect(dialog.getByTestId('text-option')).toHaveCount(1);
+    expect(calls[1]).toMatchObject({action:'adjust_units',unit_ids:[f.units[0].id],instruction:'Mais curta.',base:{title:'Opção B',body:''}});
+    await dialog.getByTestId('text-option').first().getByRole('button',{name:'Usar esta',exact:true}).click();
+    await expect.poll(async()=>(await sql<PostUnit>(`select * from post_units where id='${f.units[0].id}'`))[0].title,{timeout:60000}).toBe('Opção D');
+    const after=await sql<PostUnit>(`select * from post_units where post_id='${f.pid}' order by position`);
+    expect(after[0].body).toBe(f.units[0].body);expect(after[1].title).toBe(f.units[1].title);expect(after[1].body).toBe(f.units[1].body);
+    expect((await sql<UserPost>(`select * from user_posts where id='${f.pid}'`))[0].caption).toBe(f.caption);
+  });
+
   test('legenda não é cortada; pedido de nova foto sem estilo aprovado explica o impedimento e preserva a peça',async({page})=>{
     const f=await setup(page,'image');
     expect((await f.client.rest(`/user_posts?id=eq.${f.pid}`,{method:'PATCH',body:JSON.stringify({visual_decision:{variant:'M02-B',image_ref:PIXEL,asset:{url:PIXEL,origin:'real'}},carousel_text:{quote:'Título do diagrama'}})})).status).toBe(204);
