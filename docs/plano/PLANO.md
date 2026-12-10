@@ -166,7 +166,7 @@ Limites técnicos (caracteres, número de páginas, dimensões) continuam no có
 ## 7. Integrações
 
 ### `sequence-script` (estendida)
-- `recommend_cycle_plan`: lê `cycle.plan.demand`. Redes e formatos da demanda substituem `campaign.metadata.networks` e `metadata.formats`. As editorias e quantidades entram no texto que a IA recebe; o enfoque e a orientação entram como "objetivo" e "pedido do produtor". A resposta passa por `applyDemand`, que devolve `{ items, dropped: [{ item, reason }] }`; `dropped` volta para a tela.
+- `recommend_cycle_plan`: lê `cycle.plan.demand`. Redes e formatos da demanda substituem `campaign.metadata.networks` e `metadata.formats`. As editorias e quantidades entram no texto que a IA recebe; o enfoque e a orientação entram como "objetivo" e "pedido do produtor". A resposta passa por `applyDemand`, que devolve `{ items, dropped: [{ item, reason }], missing: [{ editorial_slug, count }] }`; `dropped` e `missing` voltam para a tela.
 - `production_context`: em ciclo com demanda, o perfil vem de `demand.profile_id` quando a campanha não tem (hoje vem da ideia do ciclo avulso, `_shared/cycle-production.ts:17`).
 - `image` e `script`: quando a peça tem `converted_from`, carregam o texto da peça de origem (frase, legenda e páginas) num bloco "PEÇA DE ORIGEM: adapte para esta rede e este formato, não copie".
 
@@ -186,9 +186,9 @@ Sem mudança de contrato. Já ignora campanha sem `end_date` para encerrar e já
 
 - **Regras técnicas:** `AGENTS.md`. Migration, deploy de função e E2E são tarefas `exec:claude`. Ordem: migration aditiva → função → app.
 - **Pastas e nomes:**
-  - `src/lib/campaign/kind.ts`: `campaignKind(c): 'campanha' | 'regular' | 'avulso'`, `isRegular(c)`; `isAvulso` continua em `avulso.ts`.
-  - `src/lib/campaign/demand.ts`: `demandOf(cycle)`, `demandProblems(demand, capabilities, editorials)`, `demandTotal(demand)`.
-  - `supabase/functions/_shared/production-novelty.ts`: `applyDemand(items, demand)`.
+  - `supabase/functions/_shared/demand.ts` (puro, importado pelo app e pelas funções): tipos `CycleDemand`, `DemandNetwork`, `DemandFormat`; `readDemand(raw)`, `demandTotal(demand)`, `applyDemand(items, demand)`, `demandBrief(demand, editorials)`.
+  - `src/lib/campaign/demand.ts`: `demandOf(cycle)`, `demandProblems(demand, capabilities, editorialSlugs)`; reexporta os tipos e o `demandTotal`.
+  - `src/lib/campaign/kind.ts` (bloco 28): `campaignKind(c): 'campanha' | 'regular' | 'avulso'`, `isRegular(c)`; `isAvulso` continua em `avulso.ts`.
   - `src/lib/campaign/regular.ts`: `regularProblems`, `createRegular`, `editionRange`, `editionIdx`, `ensureEdition`, `editionDemand`.
   - `src/lib/campaign/reading.ts`: `editionReading(posts, metrics, network, editorials, today)`.
   - `src/lib/campaign/conversion.ts`: `conversionTargets(piece, capabilities)`, `startConversion(piece, target)`, `lineageOf(piece, pieces)`.
@@ -211,7 +211,7 @@ Sem mudança de contrato. Já ignora campanha sem `end_date` para encerrar e já
 
 | NN | Nome | Objetivo | Entregável verificável | Depende de | Tarefas |
 | --- | --- | --- | --- | --- | --- |
-| 24 | Demanda única | Um jeito só de dizer o que o ciclo pede, lido pela proposta | Ciclo com `plan.demand` gera proposta só com a rede, o formato, as editorias e a quantidade pedidos; descartes aparecem com motivo | — | 6 |
+| 24 | Demanda única | Um jeito só de dizer o que o ciclo pede, lido pela proposta | Ciclo com `plan.demand` gera proposta só com a rede, o formato, as editorias e a quantidade pedidos; descartes aparecem com motivo | — | 7 |
 | 25 | Rede e formato na origem | Campanha decide rede e formato antes da estratégia | Wizard pergunta formato; `campaign-strategy` recebe rede e formato; plano de peças respeita | 24 | 5 |
 | 26 | Diretrizes por rede e formato | Orientação de escrita em dado, editável | Diretriz `instagram/carousel` criada em Diretrizes aparece no texto que a IA recebe ao gerar um carrossel do Instagram | — | 5 |
 | 27 | Avulsos | N peças sem campanha, a partir do estoque | Pedido de 3 peças de LinkedIn numa editoria vira 3 peças em revisão; `f36` verde | 24 | 6 |
@@ -224,12 +224,15 @@ Sem mudança de contrato. Já ignora campanha sem `end_date` para encerrar e já
 ### Tarefas previstas por bloco
 
 **24 · Demanda única**
-1. Tipos `CycleDemand` e `CampaignKind` em `src/types/campaign.ts`; `src/lib/campaign/kind.ts`; testes.
-2. `src/lib/campaign/demand.ts` (`demandOf`, `demandProblems`, `demandTotal`); testes em `unit-demand`.
-3. `applyDemand(items, demand)` em `_shared/production-novelty.ts`: filtra rede, formato e editoria, corta o excesso por editoria e devolve os descartes com motivo; testes em `unit-production-plan`.
-4. `recommendCycleProduction`: demanda no texto da IA, `applyDemand` na resposta, `dropped` no retorno; `weekObjective` usa `demand.focus` quando houver.
-5. ProductionHub: gravar o plano padrão também quando o ciclo já tem demanda (ver §6.2); mostrar os descartes com motivo; inclusão manual e troca de rede partem da demanda (ou de `metadata.networks`/`formats`), não de "carrossel do Instagram".
-6. `exec:claude`: deploy da `sequence-script`, conferir versão, regressão.
+1. `_shared/demand.ts`: tipos, `readDemand` e `demandTotal`; testes em `unit-demand`.
+2. `_shared/demand.ts`: `applyDemand` (filtra rede, formato e editoria, corta o excesso e devolve descartes e faltas com motivo) e `demandBrief` (o pedido em texto para a IA); testes em `unit-demand`.
+3. App: `CyclePlan.demand` em `src/types/campaign.ts` e `src/lib/campaign/demand.ts` (`demandOf`, `demandProblems`); testes em `unit-demand`.
+4. `recommendCycleProduction`: demanda no texto da IA, `applyDemand` na resposta, `dropped` e `missing` no retorno; o objetivo da semana usa `demand.focus` quando houver.
+5. Proposta no app carrega `dropped` e `missing` (`production-plan.ts`, `production-api.ts`); `defaultCapability` e `shortfallNote`; testes em `unit-production-plan`.
+6. ProductionHub: plano padrão também quando o ciclo já tem demanda (ver §6.2); descartes e faltas à vista; inclusão manual e troca de rede partem da demanda (ou de `metadata.networks`), não de "carrossel do Instagram".
+7. `exec:claude`: caso no `f35`, deploy da `sequence-script`, conferir versão, regressão, telas em 375 px e desktop.
+
+`CampaignKind` e `kind.ts` ficam para o bloco 28, onde são usados pela primeira vez.
 
 **25 · Rede e formato na origem**
 1. `NewCampaign` (tela "tipo"): formato por rede escolhida, a partir de `format_capabilities`, ou "a Hive escolhe"; grava `metadata.formats`.
@@ -254,7 +257,7 @@ Sem mudança de contrato. Já ignora campanha sem `end_date` para encerrar e já
 6. E2E `f36-avulsos`; regressão.
 
 **28 · Regulares: configuração e edição**
-1. `regular.ts`: `regularProblems`, `createRegular`, `editionRange`, `editionIdx`, `ensureEdition`; testes em `unit-regular`.
+1. `kind.ts` (`campaignKind`, `isRegular`) e `regular.ts`: `regularProblems`, `createRegular`, `editionRange`, `editionIdx`, `ensureEdition`; testes em `unit-regular`.
 2. `campaignApi`: `list()` passa a excluir `kind = regular`; `listRegulars()`.
 3. Campanha sem fim, parte 1 (lib): `home.ts` (`LIVE_CAMPAIGN`, pendências, "termina em N dias"), `plan.ts` (`levelsForCycle` sem matriz), `dates.ts` (`campaignWeek`), `priority.ts`.
 4. Campanha sem fim, parte 2 (telas): `CampaignCyclePicker`, `CampaignTimeline`, barras da `Agenda`, `Pipeline`, `PlanStep` (ACJ com `duration_weeks ?? 8`).
