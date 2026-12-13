@@ -66,7 +66,8 @@ interface GenerateInput {
   check_repeat?: boolean;
   // Perfil de comunicação / snapshot de contexto (quem fala · frente · público · intenção).
   profile_id?: string;
-  calibration?: { session_id: string; profile_ref: string };   // amostra com perfil em rascunho (Minha identidade)
+  calibration?: { session_id: string; profile_ref: string; editorial_ref?: string; narrator?: 'default' | 'authorial'; context_revision?: Record<string, unknown> };
+  narrator?: 'default' | 'authorial';   // amostra com perfil em rascunho (Minha identidade)
   context_snapshot_id?: string;
   campaign_id?: string;
   target_platform?: 'linkedin' | 'instagram';
@@ -260,7 +261,7 @@ async function loadBeeContext(input: GenerateInput, userId: string, rctx: Resolv
     genesisFluxo,
     directives,
   ] = await Promise.all([
-    fetchRest<BeeEditorial[]>(`/bee_editorials?slug=eq.${input.editorial_slug}&limit=1${B}`),
+    rctx?.calibration?.editorial ? Promise.resolve([rctx.calibration.editorial as BeeEditorial]) : fetchRest<BeeEditorial[]>(`/bee_editorials?slug=eq.${input.editorial_slug}&limit=1${B}`),
     input.arsenal_item_id
       ? fetchRest<BeeArsenal[]>(`/bee_arsenal?id=eq.${input.arsenal_item_id}&limit=1${B}`)
       // REAPROVEITAR: a FONTE é o post de referência, não o arsenal. Sem isto o
@@ -1237,11 +1238,12 @@ Deno.serve(async (req: Request) => {
     // Contexto de atuação: snapshot (conteúdo/peça) → campanha → perfil → padrão (visível).
     // Calibração (Minha identidade): perfil em RASCUNHO da sessão, sem snapshot nem efeito na configuração ativa.
     const rctx = input.calibration?.session_id
-      ? await draftContext(userId, input.calibration.session_id, input.calibration.profile_ref).catch(() => null)
+      ? await draftContext(userId, input.calibration.session_id, input.calibration.profile_ref, input.calibration.editorial_ref ? input.calibration : undefined)
       : await resolveAndSnapshot(userId, {
       snapshot_id: input.context_snapshot_id, content_id: input.acj_content_id, campaign_id: input.campaign_id,
-      profile_id: input.profile_id, interlocutor_state: input.target_avatar && input.target_avatar !== 'ambos' ? input.target_avatar : null,
-    }).catch((e) => { console.warn('[generate-content] contexto indisponível:', (e as Error).message); return null; });
+      profile_id: input.profile_id, editorial_slug: input.editorial_slug, narrator: input.narrator, interlocutor_state: input.target_avatar && input.target_avatar !== 'ambos' ? input.target_avatar : null,
+    }).catch((e) => { console.warn('[generate-content] contexto indisponível:', (e as Error).message); throw e; });
+    if (input.calibration && !rctx) return errorResponse('Perfil de calibração indisponível. Revise a sessão.', 400);
     const ctx = await loadBeeContext(input, userId, rctx);
     if (!ctx.editorial) return errorResponse(`Editorial '${input.editorial_slug}' nao encontrado`, 400);
 
@@ -1351,10 +1353,10 @@ Deno.serve(async (req: Request) => {
 
     // Metodologia viva: marca o material usado (incrementa uso + last_used_at)
     // pra rotacionar nas proximas geracoes. Fire-and-forget — nao trava a resposta.
-    void bumpUsage(ctx.arsenalItem?.id, (ctx.examples as BeeExamplePost[]).map((e) => e.id));
+    if (!input.calibration) void bumpUsage(ctx.arsenalItem?.id, (ctx.examples as BeeExamplePost[]).map((e) => e.id));
 
     // Barramento da Alma: a geracao alimenta a psique (fire-and-forget).
-    void emitAlmaEvent({
+    if (!input.calibration) void emitAlmaEvent({
       tipo: 'post_gerado',
       descricao: parsed.variations.length > 1
         ? `A Alma gerou ${parsed.variations.length} caminhos pra um "${ctx.editorial.name}"`
@@ -1387,6 +1389,7 @@ Deno.serve(async (req: Request) => {
     const first = parsed.variations[0];
     return jsonResponse({
       success: true, ...first, variations: parsed.variations,
+      calibration_context: rctx?.calibration ? { revision: rctx.calibration.revision, editorial_ref: input.calibration?.editorial_ref } : undefined,
       context: rctx ? { snapshot_id: rctx.snapshot_id, profile_id: rctx.profile.id, profile_name: rctx.profile.name, summary: rctx.summary, fallback: rctx.fallback } : null,
     });
   } catch (e) {

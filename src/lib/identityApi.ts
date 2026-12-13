@@ -101,6 +101,10 @@ export const identityApi = {
     _brands = null;
     return r;
   },
+  async setupCapabilities(): Promise<number> {
+    const r = await edge.identitySetup<{ contract_version: number }>({ action: 'capabilities' });
+    return r.contract_version;
+  },
 };
 
 // "Quem fala · Frente · Público" de um perfil.
@@ -108,15 +112,4 @@ export const profileSummary = (p?: ProfileView | null) =>
   p ? [p.emitter?.name, p.front?.name, p.audience?.name ?? 'público a definir'].filter(Boolean).join(' · ') : '';
 
 // Blocos que a sessão revisa, conforme o modo e os alvos (o que não foi escolhido fica preservado).
-export function blocksFor(mode: SetupMode, targets: SetupTarget[]): SetupBlock[] {
-  if (mode === 'add_front') return ['fronts', 'audiences', 'profiles'];
-  if (mode === 'recalibrate') return [...(targets.includes('publico') ? ['audiences' as const] : []), 'profiles'];
-  const t = mode === 'setup' && !targets.length ? (['identidade', 'frente', 'publico', 'posicionamento'] as SetupTarget[]) : targets;
-  const out: SetupBlock[] = [];
-  if (t.includes('identidade') || t.includes('posicionamento')) out.push('brand');
-  if (t.includes('identidade') || t.includes('voz_visual')) out.push('emitters');
-  if (t.includes('frente') || t.includes('oferta')) out.push('fronts');
-  if (t.includes('publico') || t.includes('frente')) out.push('audiences');
-  out.push('profiles');
-  return out;
-}
+export { blocksFor } from './identity/setup-flow';

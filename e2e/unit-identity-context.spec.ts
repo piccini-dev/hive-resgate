@@ -312,3 +312,103 @@ test('todas as operações exigem usuário antes de consultar ou escrever', asyn
   expect(state.calls).toHaveLength(0);
   expect(state.invalidations).toBe(0);
 });
+
+// #141: retomada e calibração usam o mesmo contrato puro do servidor.
+import { draftOf } from '../src/lib/identity/draft';
+import { setupSteps, resumedStep, consolidateProfile, existingEditorialProposal } from '../src/lib/identity/setup-flow';
+import { editorialProposal, selectedEditorials, setupRevision, currentCalibration, narrationEmitter, withEditorialNarration } from '../supabase/functions/_shared/setup-contract';
+import type { SetupSession } from '../src/types/identity';
+import type { IdentityState } from '../src/lib/identityApi';
+
+function setup141() {
+  const s = { id: 'session', mode: 'recalibrate', step: 'calibration', status: 'calibrating', target_profile_ids: ['consulting'], base_versions: { consulting: 1 },
+    targets: ['publico', 'voz_visual'], answers: [{ answer: 'sete respostas preservadas' }], sources: [{ content: 'referência' }], reviews: [], calibrations: [],
+    proposals: { profiles: { status: 'accepted', items: [{ ref: 'consulting', action: 'update', origin: 'declared', name: 'Consultoria', emitter_ref: 'person', front_ref: 'b2b' }] } },
+  } as unknown as SetupSession;
+  const st = { emitters: [{ id: 'person', name: 'Autora', kind: 'person' }, { id: 'institution', name: 'Instituição', kind: 'institutional' }],
+    fronts: [{ id: 'b2b', name: 'Consultoria' }, { id: 'school', name: 'Escola' }], audiences: [], products: [],
+    profiles: [{ id: 'consulting', name: 'Consultoria pessoal', emitter_id: 'person', front_id: 'b2b', status: 'active', secondary_audience_ids: [], version: 1 },
+      { id: 'duplicate', name: 'Consultoria institucional', emitter_id: 'institution', front_id: 'b2b', status: 'draft', secondary_audience_ids: [], version: 1 },
+      { id: 'academy', name: 'Escola', emitter_id: 'person', front_id: 'school', status: 'active', secondary_audience_ids: [], version: 1, is_default: true }],
+    editorials: [{ id: 'shared', slug: 'casos', name: 'Casos', front_id: null, objetivo: 'Aprender com casos', fazer: ['Usar fatos confirmados'], evitar: ['Inventar'], is_active: true },
+      { id: 'other', slug: 'aulas', name: 'Aulas', front_id: 'school', is_active: true }],
+  } as unknown as IdentityState;
+  return { s, st };
+}
+
+test('#141: recalibração inclui editorias e retoma sessão antiga sem apagar entrevista ou amostra', () => {
+  const { s } = setup141(); const before = JSON.stringify(s);
+  expect(setupSteps(s)).toContain('editorials');
+  expect(resumedStep(s)).toBe('editorials');
+  s.proposals.editorials = { status: 'accepted', items: [{ ref: 'shared', action: 'keep', origin: 'legacy' }] };
+  expect(resumedStep(s)).toBe('calibration');
+  delete s.proposals.editorials;
+  expect(JSON.stringify(s)).toBe(before);
+  s.status = 'done'; expect(resumedStep(s)).toBe('done');
+});
+
+test('#141: consolidar preserva id operacional, Academy e emissores; arquiva só rascunho da frente', () => {
+  const { s, st } = setup141(); const before = JSON.stringify(st);
+  const proposal = consolidateProfile(s, draftOf(st, s), 'consulting', 'institution');
+  expect(proposal.status).toBe('proposed');
+  expect(proposal.items!.find((p) => p.ref === 'consulting')).toMatchObject({ action: 'update', emitter_ref: 'institution', name: 'Consultoria', narration_policy: { authorial_emitter_ref: 'person', authorial_editorial_refs: [] } });
+  expect(proposal.items!.find((p) => p.ref === 'duplicate')).toMatchObject({ action: 'archive', consolidate_into: 'consulting' });
+  expect(proposal.items!.some((p) => p.ref === 'academy')).toBe(false);
+  expect(JSON.stringify(st)).toBe(before);
+  expect(() => consolidateProfile(s, draftOf(st, s), 'academy', 'institution')).toThrow('Escolha um perfil');
+});
+
+test('#141: keep não aplica os campos de uma mudança prometida', () => {
+  const { s, st } = setup141();
+  s.proposals.profiles!.items = [{ ref: 'duplicate', action: 'keep', origin: 'legacy', name: 'Nome inventado', status: 'active' }];
+  expect(draftOf(st, s).profiles.find((p) => p.id === 'duplicate')).toMatchObject({ name: 'Consultoria institucional', status: 'draft' });
+});
+
+test('#141: adaptar cria variante com fontes e critérios; original de outra frente permanece intacta', () => {
+  const { st } = setup141(); const before = JSON.stringify(st.editorials);
+  const items = editorialProposal([{ ref: 'shared', action: 'update', name: 'Casos corporativos', objetivo: 'Prática organizacional', authorial: false }], st.editorials, 'b2b');
+  expect(items[0]).toMatchObject({ action: 'create', source_ref: 'shared', front_ref: 'b2b', name: 'Casos corporativos', fazer: ['Usar fatos confirmados'], evitar: ['Inventar'] });
+  expect(items[0].ref).toMatch(/^new:/);
+  expect(JSON.stringify(st.editorials)).toBe(before);
+  expect(editorialProposal([{ ref: 'shared', action: 'keep', name: 'Alteração falsa' }], st.editorials, 'b2b')[0].name).toBe('Casos');
+});
+
+test('#141: seleção mantém apenas editorias compatíveis e aprovadas, incluindo as novas em rascunho', () => {
+  const { s, st } = setup141();
+  const draft = draftOf(st, s);
+  const proposal = existingEditorialProposal(draft, s);
+  expect(proposal.items!.map((i) => i.ref)).toEqual(['shared']);
+  const profile = draft.profiles.find((p) => p.id === 'consulting')!;
+  const editorials = [...draft.editorials, { id: 'new:case', name: 'Caso novo', front_id: 'b2b', slug: 'caso-novo' }];
+  const chosen = { status: 'accepted', items: [{ ref: 'shared', action: 'keep', selected: false }, { ref: 'other', action: 'keep' }, { ref: 'new:case', action: 'create' }] };
+  expect(selectedEditorials(editorials, profile, chosen).map((e) => e.id)).toEqual(['new:case']);
+  expect(selectedEditorials(editorials, profile, { ...chosen, status: 'proposed' })).toEqual([]);
+});
+
+test('#141: mudar perfil ou seleção editorial invalida aprovação anterior, preservando o feedback', () => {
+  const { s } = setup141();
+  s.proposals.editorials = { status: 'accepted', items: [{ ref: 'shared', action: 'keep', origin: 'legacy' }] };
+  const c = { context_revision: setupRevision(s), feedback: { lesson: 'Preservar', learn: true } };
+  expect(currentCalibration(s, c)).toBe(true);
+  expect(currentCalibration(s, { feedback: c.feedback })).toBe(false);
+  s.proposals.profiles = { ...s.proposals.profiles!, items: [{ ...s.proposals.profiles!.items![0], expression: 'Nova voz' }] };
+  expect(currentCalibration(s, c)).toBe(false);
+  expect(c.feedback.lesson).toBe('Preservar');
+});
+
+test('#141: alterar só resumo ou timestamp não invalida a composição aprovada', () => {
+  const { s } = setup141(); const c = { context_revision: setupRevision(s) };
+  s.proposals.profiles!.summary = 'Texto da devolutiva'; s.proposals.profiles!.generated_at = new Date().toISOString();
+  expect(currentCalibration(s, c)).toBe(true);
+});
+
+test('#141: narrativa autoral exige vínculo editorial, respeita escolha institucional e não afeta legado', () => {
+  const p = { emitter_id: 'institution', front_id: 'b2b', narration_policy: { authorial_emitter_ref: 'person', authorial_editorial_refs: ['case'] } };
+  expect(narrationEmitter(p, 'case')).toBe('person');
+  expect(narrationEmitter(p, 'case', 'default')).toBe('institution');
+  expect(narrationEmitter(p, 'analysis')).toBe('institution');
+  expect(() => narrationEmitter(p, 'analysis', 'authorial')).toThrow('não permite');
+  expect(narrationEmitter({ emitter_id: 'legacy' }, 'case')).toBe('legacy');
+  expect(withEditorialNarration(p, { status: 'proposed', items: [{ ref: 'analysis', authorial: true }] })).toEqual(p);
+  expect(withEditorialNarration(p, { status: 'accepted', items: [{ ref: 'case', authorial: true, front_ref: 'b2b' }, { ref: 'other', authorial: true, front_ref: 'school' }] }).narration_policy.authorial_editorial_refs).toEqual(['case']);
+});

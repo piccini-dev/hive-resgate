@@ -10,6 +10,7 @@ import { checkRateLimit, errorResponse, getUserGeminiKey, internalUserId, jsonRe
 import { callGeminiJson, fetchRest, svcHeaders } from '../_shared/gemini.ts';
 import { brandOfUser, resolveContext, speakerLine, userBrandScope } from '../_shared/context.ts';
 import { loadIdentity, overlay, type Identity } from '../_shared/identity-draft.ts';
+import { editorialProposal, SETUP_CONTRACT_VERSION } from '../_shared/setup-contract.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -83,8 +84,8 @@ const SCHEMAS: Record<Block, string> = {
   emitters: '{ "items": [{ "ref": "<uuid existente ou new:<chave>>", "action": "keep|update|create", "kind": "person|institutional", "name": "...", "voice": "...", "authority": "<SÓ fatos declarados/confirmados>", "first_person": true, "speaking_rules": "<lugar de fala>", "facts_status": "confirmed|to_confirm", "origin": "...", "why": "...", "changes": ["<campo: antes → depois>"] }], "summary": "...", "hypotheses": [] }',
   fronts: '{ "items": [{ "ref": "...", "action": "keep|update|create|archive", "name": "...", "description": "...", "territories": ["..."], "offers": ["<slug de oferta cadastrada>"], "origin": "...", "why": "...", "changes": [] }], "summary": "...", "hypotheses": [] }',
   audiences: '{ "items": [{ "ref": "...", "action": "keep|update|create|archive", "front_ref": "<ref da frente>", "name": "...", "definition": "<pessoas/papéis/situação — NÃO o estado do interlocutor>", "situations": ["..."], "needs": ["..."], "language_notes": "...", "status": "hypothesis|active", "origin": "...", "why": "...", "changes": [] }], "summary": "...", "hypotheses": [] }',
-  profiles: '{ "items": [{ "ref": "...", "action": "keep|update|create|archive", "name": "<Frente · Emissor · Público>", "emitter_ref": "...", "front_ref": "...", "primary_audience_ref": "...", "secondary_audience_refs": [], "positioning": "...", "expression": "...", "cta_policy": "by_intent|never|soft", "offers": ["<slug>"], "status": "active|draft", "needs_recalibration": "<o que ainda falta decidir, ou vazio>", "origin": "...", "why": "...", "changes": [] }], "summary": "...", "hypotheses": [] }',
-  editorials: '{ "items": [{ "ref": "<uuid de editoria existente ou new:<chave>>", "action": "keep|update|create|archive", "name": "...", "objetivo": "<propósito>", "territorio": "...", "front_ref": "<ref da frente ou vazio = todas>", "audience": "<público principal>", "perguntas": ["<perguntas que a editoria responde>"], "material": "<material-fonte>", "exemplo": "<um exemplo curto de pauta>", "origin": "...", "why": "..." }], "summary": "...", "hypotheses": [] }',
+  profiles: '{ "items": [{ "ref": "...", "action": "keep|update|create|archive", "name": "<Frente · Emissor · Público>", "emitter_ref": "...", "front_ref": "...", "primary_audience_ref": "...", "secondary_audience_refs": [], "positioning": "...", "expression": "...", "cta_policy": "by_intent|never|soft", "offers": ["<slug>"], "status": "active|draft", "needs_recalibration": "<o que ainda falta decidir, ou vazio>", "narration_policy": { "authorial_emitter_ref": "<emissor pessoal existente, só quando explicitamente autorizado, ou null>", "authorial_editorial_refs": [] }, "origin": "...", "why": "...", "changes": [] }], "summary": "...", "hypotheses": [] }',
+  editorials: '{ "items": [{ "ref": "<uuid de editoria existente ou new:<chave>>", "action": "keep|update|create|archive", "name": "...", "objetivo": "<propósito>", "territorio": "...", "front_ref": "<ref da frente ou vazio = todas>", "audience": { "quem": "<público principal>" }, "selected": true, "authorial": false, "fazer": ["<critérios de uso>"], "evitar": ["<limites>"], "structure_template": "<orientação flexível para desenvolver o conteúdo>", "perguntas": ["<perguntas que a editoria responde>"], "material": "<material-fonte>", "exemplo": "<um exemplo curto de pauta>", "origin": "...", "why": "..." }], "summary": "...", "hypotheses": [] }',
 };
 
 function sanitize(block: Block, raw: Row, d: Identity, s: Row): Row {
@@ -114,7 +115,9 @@ function sanitize(block: Block, raw: Row, d: Identity, s: Row): Row {
     if (Array.isArray(out.offers)) out.offers = out.offers.filter((o: string) => d.products.some((p) => p.slug === o));
     return out;
   }).filter(Boolean) as Row[];
-  return { items, summary: String(raw.summary ?? ''), hypotheses: (raw.hypotheses ?? []).map(String).slice(0, 8) };
+  const targetFronts = new Set(d.profiles.filter((p) => !recal || targets.has(p.id)).map((p) => p.front_id));
+  const normalized = block === 'editorials' ? editorialProposal(items, d.editorials, targetFronts.size === 1 ? String([...targetFronts][0]) : undefined) : items;
+  return { items: normalized, summary: String(raw.summary ?? ''), hypotheses: (raw.hypotheses ?? []).map(String).slice(0, 8) };
 }
 
 Deno.serve(async (req: Request) => {
@@ -139,6 +142,10 @@ Deno.serve(async (req: Request) => {
       ]);
       return jsonResponse({ success: true, brand: rctx ? { id: rctx.brand.id, name: rctx.brand.name } : null, profile: rctx?.profile.name ?? null,
         speaker: speakerLine(rctx), counts: { genesis, principles, editorials, directives, examples, glossary, variations, photos } });
+    }
+    if (input.action === 'capabilities') {
+      const installed = await rest<number>('/rpc/setup_contract_version', { method: 'POST', body: '{}' }).catch(() => 0);
+      return jsonResponse({ success: true, contract_version: installed === SETUP_CONTRACT_VERSION ? installed : 0 });
     }
     if (!input.session_id) return errorResponse('session_id obrigatório', 400);
     const [s] = await fetchRest<Row[]>(`/setup_sessions?id=eq.${input.session_id}&user_id=eq.${userId}&select=*`);
@@ -187,6 +194,14 @@ Deno.serve(async (req: Request) => {
         '- Nunca invente biografia, números, cases, cargos ou autoridade: o que não foi declarado/confirmado fica como hipótese explícita.',
         '- Público é pessoas/papéis/situação; o estado do interlocutor (identificado/incomodado) é lente opcional, NÃO público.',
         '- Canal não define frente. Ofertas: use só slugs cadastrados; CTA comercial só por intenção.',
+        '- Se a pessoa definiu uma voz institucional principal, use o emissor institucional EXISTENTE no perfil-alvo. Relato pessoal excepcional pertence à editoria, não exige outro perfil. Preserve o identificador do perfil-alvo.',
+        '- Um item keep preserva seus campos: não descreva mudanças que não serão aplicadas. Não declare ativo um perfil fora dos alvos.',
+        ...(block === 'editorials' ? [
+          '- Recomende um conjunto inicial enxuto de aproximadamente 3–4 editorias, revisável. Compare com as existentes e justifique aproveitar, adaptar ou criar; não liste todo o catálogo por padrão.',
+          '- Mantenha as editorias que servem ao perfil. Adaptar uma existente cria uma variante da frente, com source_ref; nunca reescreva o cadastro compartilhado de outra frente.',
+          '- Cada editoria tem missão, critérios de uso, fontes, perguntas, limites e exemplo. Linhas de solução, temas, formatos e templates visuais não são automaticamente editorias.',
+          '- selected=true indica proposta de uso, ainda sujeita a aceite. authorial=true só se a editoria pede explicitamente uma experiência pessoal confirmada e o perfil permite esse emissor.',
+        ] : []),
         '- Para criar, use ref "new:<chave-curta>" e referencie-a nos outros campos (ex.: front_ref "new:consulting").',
         `- Em "changes", descreva a diferença em relação ao atual ("campo: antes → depois").`,
         'Português do Brasil. JSON puro no formato:',
@@ -197,7 +212,7 @@ Deno.serve(async (req: Request) => {
         s.proposals?.[block]?.adjust_request ? `A PESSOA PEDIU AJUSTE NESTE BLOCO: ${s.proposals[block].adjust_request}` : ''].filter(Boolean).join('\n\n');
       const { data, model_used, usage } = await callGeminiJson<Row>(apiKey, sys, usr, { temperature: 0.35, maxOutputTokens: 6000 });
       logUsage({ userId, provider: 'gemini', product: 'text', model: model_used, tokens_input: usage.input, tokens_output: usage.output, metadata: { fn: 'identity-setup', action: 'propose', block } });
-      const proposal = { ...sanitize(block, data, draft, s), status: 'proposed', generated_at: new Date().toISOString() };
+      const proposal = { ...sanitize(block, data, draft, s), contract_version: SETUP_CONTRACT_VERSION, status: 'proposed', generated_at: new Date().toISOString() };
       const proposals = { ...(s.proposals ?? {}), [block]: proposal };
       await rest(`/setup_sessions?id=eq.${s.id}&user_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ proposals, status: 'ready_for_review' }) });
       return jsonResponse({ success: true, proposal });

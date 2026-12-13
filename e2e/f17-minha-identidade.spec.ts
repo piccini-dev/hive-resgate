@@ -17,6 +17,7 @@ test.describe('F17 · Minha identidade', () => {
   async function mockSetup(page: Page, b: B, proposals: Record<string, unknown>, questions: Array<{ id: string; text: string; why: string }> = []) {
     const calls: Array<Record<string, unknown>> = [];
     await mockEdge(page, 'identity-setup', async (body) => {
+      if (body.action === 'capabilities') return { success: true, contract_version: 2 };
       if (body.action === 'next_question') {
         // Sem estado, como o servidor: a próxima pergunta é a primeira ainda não respondida.
         const [row] = await sql<{ answers: Array<{ question_id: string }> }>(`select answers from setup_sessions where id='${body.session_id}'`);
@@ -59,7 +60,7 @@ test.describe('F17 · Minha identidade', () => {
     };
     const calls = await mockSetup(page, b, proposals, [{ id: 'q1', text: 'Quem você quer priorizar primeiro?', why: 'O núcleo do público ainda é hipótese.' }]);
     const gen: Array<Record<string, unknown>> = [];
-    await mockEdge(page, 'generate-content', () => ({ success: true, quote: 'Amostra calibrada', caption: 'Legenda calibrada', variations: [{ quote: 'Amostra calibrada', caption: 'Legenda calibrada' }] }), gen);
+    await mockEdge(page, 'generate-content', (body) => ({ success: true, quote: 'Amostra calibrada', caption: 'Legenda calibrada', variations: [{ quote: 'Amostra calibrada', caption: 'Legenda calibrada' }], calibration_context: { revision: (body.calibration as Record<string, unknown>).context_revision, editorial_ref: (body.calibration as Record<string, unknown>).editorial_ref } }), gen);
 
     // 1. visão atual (legado carregado)
     await page.goto(`/identidade?marca=${b.brandId}`);
@@ -136,7 +137,7 @@ test.describe('F17 · Minha identidade', () => {
     await page.getByLabel('Tema da amostra').fill('decidir sem garantias');
     await page.getByTestId('calibrate-generate').click();
     await expect(page.getByTestId('calibration-quote')).toHaveText('Amostra calibrada');
-    expect(gen.at(-1)).toMatchObject({ editorial_slug: b.editorialSlug, calibration: { profile_ref: 'new:pc' } });
+    expect(gen.at(-1)).toMatchObject({ editorial_slug: expect.stringMatching(/^decisoes-/), calibration: { profile_ref: 'new:pc', editorial_ref: 'new:ed', narrator: 'default' } });
     await page.getByLabel('Feedback: Linguagem').fill('ok');
     await page.getByLabel('Lição para este perfil').fill('Na frente C, comece pela decisão concreta.');
     await page.getByLabel('Guardar como aprendizado deste perfil').check();
@@ -201,7 +202,10 @@ test.describe('F17 · Minha identidade', () => {
     await page.getByTestId('propose-profiles').click();
     await page.getByTestId('accept-profiles').click();
     await expect(page.getByTestId('block-profiles').getByTestId('block-accepted')).toBeVisible();
-    await nextTo(page, 'calibration');  // recalibração pula editorias
+    await nextTo(page, 'editorials');  // #141: recalibração também revisa editorias
+    await page.getByRole('button', { name: 'Selecionar entre as existentes' }).click();
+    await page.getByTestId('accept-editorials').click();
+    await nextTo(page, 'calibration');
     await page.getByTestId('calibration-skip').click();
     await nextTo(page, 'activate');
     await expect(page.getByTestId('activate-impact')).toContainText('Os outros perfis continuam na versão atual');
@@ -225,6 +229,54 @@ test.describe('F17 · Minha identidade', () => {
     expect(a1.definition).toBe('Quem aprende');                                // o original segue servindo o perfil B
     const vb = await sql(`select 1 from communication_profile_versions where profile_id='${b.profileB}'`);
     expect(vb).toHaveLength(1);
+  });
+
+  for (const round of [1, 2, 3]) test(`#141: retomada e consolidação preservam dados e calibram a voz institucional (${round}/3)`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const b = await seedIdentityBrand() as B;
+    const { id: uid } = e2eUser();
+    const [{ id: institutional }] = await sql<{ id: string }>(`insert into emitters(brand_id,kind,name,first_person,facts_status) values('${b.brandId}','institutional','Instituição de teste',false,'confirmed') returning id`);
+    const [{ id: duplicate }] = await sql<{ id: string }>(`insert into communication_profiles(brand_id,emitter_id,front_id,primary_audience_id,name,status) values('${b.brandId}','${institutional}','${b.frontA}','${b.audA1}','Institucional redundante','draft') returning id`);
+    await sql(`insert into communication_profile_versions(profile_id,version,status,data) values('${duplicate}',1,'draft',public.profile_composition('${duplicate}'))`);
+    const proposals = { profiles: { status: 'accepted', items: [
+      { ref: b.profileA, action: 'update', origin: 'declared', name: 'Frente A · Autora · A1', emitter_ref: b.emitterId, front_ref: b.frontA, primary_audience_ref: b.audA1 },
+      { ref: duplicate, action: 'keep', origin: 'legacy', name: 'Institucional redundante', emitter_ref: institutional, positioning: 'Parceira institucional', expression: 'Clara e humana' },
+    ] } };
+    const answers = Array.from({ length: 7 }, (_, i) => ({ question_id: `q${i}`, question: 'Pergunta de teste', answer: `Resposta ${i}`, at: new Date().toISOString(), classification: 'declared' }));
+    const samples = [{ id: 'old', profile_ref: b.profileA, profile_name: 'Perfil anterior', editorial_slug: b.editorialSlug, theme: '', sample: { quote: 'Amostra anterior', caption: 'Histórico preservado' }, feedback: { pensamento: 'Rever', learn: false }, at: new Date().toISOString() }];
+    const [{ id: session }] = await sql<{ id: string }>(`insert into setup_sessions(user_id,brand_id,mode,step,status,target_profile_ids,base_versions,targets,answers,sources,proposals,calibrations)
+      values('${uid}','${b.brandId}','recalibrate','calibration','calibrating',array['${b.profileA}']::uuid[],'${JSON.stringify({ [b.profileA]: 1 })}'::jsonb,array['voz_visual','posicionamento'],'${JSON.stringify(answers)}'::jsonb,'[{"title":"Referência sintética","kind":"text","role":"current_reference","content":"Texto de teste"}]'::jsonb,'${JSON.stringify(proposals)}'::jsonb,'${JSON.stringify(samples)}'::jsonb) returning id`);
+    await mockSetup(page, b, {});
+    const generated: Array<Record<string, unknown>> = [];
+    await mockEdge(page, 'generate-content', (body) => ({ success: true, variations: [{ quote: 'Nova voz institucional', caption: 'Amostra atual' }], calibration_context: { revision: (body.calibration as Record<string, unknown>).context_revision, editorial_ref: (body.calibration as Record<string, unknown>).editorial_ref } }), generated);
+    await page.goto(`/identidade/sessoes/${session}`);
+    await expect(page.getByTestId('setup-session')).toHaveAttribute('data-step', 'editorials');
+    await page.getByRole('button', { name: /Perfis$/ }).click();
+    await page.getByTestId('consolidate-profile').click();
+    await expect(page.getByTestId('block-profiles')).toContainText('Um perfil operacional da frente');
+    await page.getByTestId('accept-profiles').click();
+    await nextTo(page, 'editorials');
+    await page.getByRole('button', { name: 'Selecionar entre as existentes' }).click();
+    await page.getByTestId('accept-editorials').click();
+    await nextTo(page, 'calibration');
+    await expect(page.getByTestId('calibration-stale')).toBeVisible();
+    await expect(page.getByTestId('step-next')).toBeDisabled();
+    await page.getByTestId('calibrate-generate').click();
+    await expect(page.getByTestId('calibration-quote').last()).toHaveText('Nova voz institucional');
+    expect(generated.at(-1)).toMatchObject({ calibration: { profile_ref: b.profileA, narrator: 'default' } });
+    await page.getByLabel('Feedback: Linguagem').last().fill('Expressão institucional correta');
+    await page.getByTestId('calibration-feedback-save').last().click();
+    await nextTo(page, 'activate');
+    await page.getByTestId('activate').click();
+    await expect(page.getByTestId('setup-done')).toBeVisible();
+    const [kept] = await sql<{ emitter_id: string; name: string; version: number }>(`select emitter_id,name,version from communication_profiles where id='${b.profileA}'`);
+    expect(kept).toEqual({ emitter_id: institutional, name: 'Frente A', version: 2 });
+    const [archived] = await sql<{ status: string }>(`select status from communication_profiles where id='${duplicate}'`);
+    expect(archived.status).toBe('archived');
+    const [saved] = await sql<{ answers: unknown[]; sources: unknown[]; calibrations: unknown[] }>(`select answers,sources,calibrations from setup_sessions where id='${session}'`);
+    expect(saved.answers).toEqual(answers); expect(saved.sources).toHaveLength(1); expect(saved.calibrations).toHaveLength(2);
+    const [other] = await sql<{ version: number }>(`select version from communication_profiles where id='${b.profileB}'`);
+    expect(other.version).toBe(1);
   });
 
   test('marca nova sem identidade: oferece "Configurar minha identidade" sem preencher nada por padrão', async ({ page }) => {
