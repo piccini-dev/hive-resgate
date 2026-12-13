@@ -7,6 +7,7 @@ export interface CommunicationProfile {
   id: string; brand_id: string; emitter_id: string; front_id: string; primary_audience_id: string | null; secondary_audience_ids: string[];
   name: string; positioning: string | null; expression: string | null; cta_policy: 'by_intent' | 'never' | 'soft'; offer_ids: string[];
   status: 'draft' | 'active' | 'archived'; version: number; is_default: boolean; needs_recalibration: string | null;
+  narration_policy?: { authorial_emitter_ref?: string | null; authorial_editorial_refs?: string[]; editorial_refs?: string[] };
 }
 export interface ContextSnapshot { id: string; profile_id: string | null; profile_version: number | null; summary: string; fallback: boolean; interlocutor_state: string | null; created_at: string }
 export type ReferenceStatus = 'not_reviewed' | 'current_voice' | 'historical' | 'excluded';
@@ -22,12 +23,16 @@ export interface SetupAnswer { question_id: string; question: string; answer: st
 export interface SetupSource { id: string; kind: 'link' | 'text'; title: string; url?: string; content?: string; role: 'current_reference' | 'historical'; at: string }
 export interface ProposalItem { ref: string; action: 'keep' | 'update' | 'create' | 'archive'; origin: Origin; why?: string; changes?: string[]; [field: string]: unknown }
 export interface BlockProposal {
+  contract_version?: number;
   status: 'proposed' | 'accepted' | 'skipped'; items?: ProposalItem[]; essence?: string; origin?: Origin;
   genesis_notes?: Array<{ text: string; origin: Origin }>; summary?: string; hypotheses?: string[]; adjust_request?: string; generated_at?: string;
 }
 export interface Calibration {
   id: string; profile_ref: string; profile_name: string; editorial_slug: string; theme: string; sample: { quote: string; caption: string }; at: string;
   feedback?: { pensamento?: string; linguagem?: string; publico?: string; lugar_de_fala?: string; note?: string; lesson?: string; learn?: boolean };
+  context_revision?: Record<string, unknown>;
+  editorial_ref?: string;
+  narrator?: 'default' | 'authorial';
 }
 export interface SetupSession {
   id: string; user_id: string; brand_id: string; mode: SetupMode; title: string | null; target_profile_ids: string[]; targets: SetupTarget[];

@@ -44,7 +44,7 @@ export interface GenerateContentInput {
   variations?: number;
   profile_id?: string;
   // Minha identidade: amostra de calibração com o perfil em RASCUNHO da sessão (nada é gravado no perfil).
-  calibration?: { session_id: string; profile_ref: string };
+  calibration?: { session_id: string; profile_ref: string; editorial_ref?: string; narrator?: 'default' | 'authorial'; context_revision?: Record<string, unknown> };
 }
 
 // SEED da Hive: a FORMA que o generate-content escolheu junto com o conteudo
@@ -75,6 +75,7 @@ export interface GeneratedVariation {
 }
 
 export interface GenerateContentOutput extends GeneratedVariation {
+  calibration_context?: { revision: Record<string, unknown>; editorial_ref: string };
   success: boolean;
   // Sempre presente. Com variations=1 tem 1 item, e os campos de topo
   // (quote/caption) espelham o primeiro — compat com quem ja chamava assim.
@@ -382,7 +383,7 @@ export const edge = {
     return postEdge('library-scan', input);
   },
   // Minha identidade (Fase 3): próxima pergunta da conversa guiada / proposta de um bloco.
-  async identitySetup<T = Record<string, unknown>>(input: { action: 'next_question' | 'propose'; session_id: string; block?: string }): Promise<T & { success: boolean }> {
+  async identitySetup<T = Record<string, unknown>>(input: { action: 'capabilities' } | { action: 'next_question' | 'propose'; session_id: string; block?: string }): Promise<T & { success: boolean }> {
     return postEdge('identity-setup', input);
   },
   async campaignMoment(input: { type: 'organica' | 'vendas'; intent?: string; user_note?: string; profile_id?: string }): Promise<{

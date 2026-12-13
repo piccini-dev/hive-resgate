@@ -2,6 +2,7 @@
 // do servidor em _shared/identity-draft.ts) — para nomear refs, montar os seletores e calcular o impacto.
 import type { IdentityState } from '@/lib/identityApi';
 import type { BlockProposal, ProposalItem, SetupBlock, SetupSession } from '@/types';
+import { withEditorialNarration } from '../../../supabase/functions/_shared/setup-contract';
 
 export interface DraftEntity { id: string; name: string; draft?: boolean; changed?: boolean; [k: string]: unknown }
 export interface Draft { emitters: DraftEntity[]; fronts: DraftEntity[]; audiences: DraftEntity[]; profiles: DraftEntity[]; editorials: DraftEntity[] }
@@ -18,13 +19,14 @@ export function draftOf(st: IdentityState, s: SetupSession): Draft {
     if (!live(p)) continue;
     for (const it of p!.items ?? []) {
       const fields: Record<string, unknown> = { ...it };
-      if (block === 'profiles') Object.assign(fields, { emitter_id: it.emitter_ref, front_id: it.front_ref, primary_audience_id: it.primary_audience_ref });
+      if (block === 'profiles') Object.assign(fields, { emitter_id: it.emitter_ref, front_id: it.front_ref, primary_audience_id: it.primary_audience_ref, secondary_audience_ids: it.secondary_audience_refs });
       if (block === 'audiences' || block === 'editorials') fields.front_id = it.front_ref;
       if (it.action === 'create') base[block].push({ ...fields, id: it.ref, name: String(it.name ?? 'Novo'), draft: true });
       else if (it.action === 'update') base[block] = base[block].map((r) => (r.id === it.ref ? { ...r, ...stripUndef(fields), id: r.id, changed: true } : r));
       else if (it.action === 'archive') base[block] = base[block].filter((r) => r.id !== it.ref);
     }
   }
+  base.profiles = base.profiles.map((p) => withEditorialNarration(p, s.proposals.editorials) as DraftEntity);
   return base;
 }
 const stripUndef = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([k, v]) => v !== undefined && v !== null && !['ref', 'action', 'origin', 'why', 'changes'].includes(k)));

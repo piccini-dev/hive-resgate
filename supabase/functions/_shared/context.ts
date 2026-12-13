@@ -7,6 +7,7 @@
 // → perfil escolhido → perfil padrão da marca (fallback VISÍVEL, nunca silencioso).
 // Sem workspace/marca: null (padrões neutros do produto — nunca a identidade da Bee).
 import { svcHeaders } from './gemini.ts';
+import { narrationEmitter } from './setup-contract.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 // deno-lint-ignore no-explicit-any
@@ -23,17 +24,21 @@ export interface CtxEmitter { id: string; kind: 'person' | 'institutional'; name
 export interface CtxAudience { id: string; name: string; definition: string | null; situations: string[]; needs: string[]; language_notes: string | null; status: string; notes: string | null }
 export interface ResolvedContext {
   workspace_id: string; brand: { id: string; name: string; essence: string | null };
-  profile: { id: string; name: string; version: number; status: string; positioning: string | null; expression: string | null; cta_policy: string; needs_recalibration: string | null };
+  profile: { narration_policy?: Row; id: string; name: string; version: number; status: string; positioning: string | null; expression: string | null; cta_policy: string; needs_recalibration: string | null };
   emitter: CtxEmitter; front: { id: string; name: string; slug: string; description: string | null; territories: string[] };
   audience: CtxAudience | null; secondary: CtxAudience[];
   offers: Array<{ id: string; name: string; promessa: string | null }>;
   interlocutor_state: string | null; campaign_id: string | null; intent: string | null;
   fallback: boolean; summary: string; snapshot_id: string | null;
+  calibration?: { editorial: Row; revision: Row };
+  authorial_emitter?: CtxEmitter | null;
+  narration?: { emitter_id: string; editorial_id: string; kind: 'default' | 'authorial' };
 }
 
 export interface ResolveOpts {
   snapshot_id?: string | null; content_id?: string | null; post_id?: string | null; campaign_id?: string | null;
   profile_id?: string | null; interlocutor_state?: string | null; intent?: string | null;
+  editorial_slug?: string | null; narrator?: 'default' | 'authorial';
   pinned_version?: number | null;   // interno: versão a que a campanha está presa
 }
 
@@ -65,11 +70,12 @@ async function build(userId: string, profileId: string | null, opts: ResolveOpts
   }
   if (!profile) return null;
   const audIds = [profile.primary_audience_id, ...(profile.secondary_audience_ids ?? [])].filter(Boolean);
-  const [emitter, front, auds, offers] = await Promise.all([
+  const [emitter, front, auds, offers, authorial] = await Promise.all([
     one<CtxEmitter>(`/emitters?id=eq.${profile.emitter_id}&select=*`),
     one<Row>(`/business_fronts?id=eq.${profile.front_id}&select=id,name,slug,description,territories,offer_ids`),
     audIds.length ? rest<CtxAudience[]>(`/audiences?id=in.(${audIds.join(',')})&select=*`) : Promise.resolve([] as CtxAudience[]),
     (profile.offer_ids ?? []).length ? rest<Row[]>(`/bee_products?id=in.(${profile.offer_ids.join(',')})&select=id,name,promessa`) : Promise.resolve([] as Row[]),
+    profile.narration_policy?.authorial_emitter_ref ? one<CtxEmitter>(`/emitters?id=eq.${profile.narration_policy.authorial_emitter_ref}&brand_id=eq.${brand0.id}&kind=eq.person&status=eq.active&select=*`) : Promise.resolve(null),
   ]);
   if (!emitter || !front) return null;
   // Campanha presa a uma versão anterior do perfil ("só novas criações adotam"): usa a composição congelada.
@@ -77,10 +83,10 @@ async function build(userId: string, profileId: string | null, opts: ResolveOpts
     const pv = await one<Row>(`/communication_profile_versions?profile_id=eq.${profile.id}&version=eq.${opts.pinned_version}&select=data`);
     const d = pv?.data;
     if (d?.profile && d?.emitter && d?.front) {
-      return compose(brand0, d.profile, d.emitter, d.front, d.audiences ?? [], d.offers ?? [], opts, fallback);
+      return compose(brand0, { ...d.profile, _authorial_emitter: d.authorial_emitter }, d.emitter, d.front, d.audiences ?? [], d.offers ?? [], opts, fallback);
     }
   }
-  return compose(brand0, profile, emitter, front, auds, offers, opts, fallback);
+  return compose(brand0, { ...profile, _authorial_emitter: authorial }, emitter, front, auds, offers, opts, fallback);
 }
 
 // Monta o contexto a partir das partes (vivas, de uma versão congelada ou de um rascunho de sessão).
@@ -88,7 +94,8 @@ export function compose(brand0: Row, profile: Row, emitter: Row, front: Row, aud
   const audience = (auds.find((a) => a.id === profile.primary_audience_id) ?? null) as CtxAudience | null;
   const ctx: ResolvedContext = {
     workspace_id: brand0.workspace_id, brand: { id: brand0.id, name: brand0.name, essence: brand0.essence },
-    profile: { id: profile.id, name: profile.name, version: profile.version, status: profile.status, positioning: profile.positioning, expression: profile.expression, cta_policy: profile.cta_policy ?? 'by_intent', needs_recalibration: profile.needs_recalibration ?? null },
+    profile: { narration_policy: profile.narration_policy ?? {}, id: profile.id, name: profile.name, version: profile.version, status: profile.status, positioning: profile.positioning, expression: profile.expression, cta_policy: profile.cta_policy ?? 'by_intent', needs_recalibration: profile.needs_recalibration ?? null },
+    authorial_emitter: profile._authorial_emitter ?? null,
     emitter: emitter as CtxEmitter, front: { id: front.id, name: front.name, slug: front.slug, description: front.description, territories: front.territories ?? [] },
     audience, secondary: auds.filter((a) => a.id !== profile.primary_audience_id) as CtxAudience[],
     offers: offers.map((o) => ({ id: o.id, name: o.name, promessa: o.promessa ?? null })),
@@ -114,10 +121,10 @@ export async function resolveContext(userId: string, opts: ResolveOpts = {}): Pr
   }
   // 2) perfil da campanha → 3) perfil escolhido → 4) padrão da marca (fallback visível)
   let profileId = opts.profile_id ?? null;
-  if (!profileId && opts.campaign_id) {
+  if (opts.campaign_id) {
     const camp = await one<Row>(`/campaigns?id=eq.${opts.campaign_id}&user_id=eq.${userId}&select=profile_id,profile_version,intent`);
-    profileId = camp?.profile_id ?? null;
-    if (camp?.profile_version) opts = { ...opts, pinned_version: camp.profile_version };
+    profileId = profileId ?? camp?.profile_id ?? null;
+    if (camp?.profile_version && camp.profile_id === profileId) opts = { ...opts, pinned_version: camp.profile_version };
     if (!opts.intent && camp?.intent) opts = { ...opts, intent: String(camp.intent).slice(0, 80) };
   }
   return build(userId, profileId, opts, false);
@@ -145,7 +152,21 @@ export async function saveSnapshot(userId: string, ctx: ResolvedContext): Promis
 export async function resolveAndSnapshot(userId: string, opts: ResolveOpts = {}): Promise<ResolvedContext | null> {
   const ctx = await resolveContext(userId, opts);
   if (!ctx) return null;
-  if (!ctx.snapshot_id) ctx.snapshot_id = await saveSnapshot(userId, ctx);
+  if (!ctx.snapshot_id) {
+    if (opts.editorial_slug && (ctx.profile.narration_policy?.editorial_refs || ctx.profile.narration_policy?.authorial_emitter_ref)) {
+      const ed = await one<Row>(`/bee_editorials?slug=eq.${encodeURIComponent(opts.editorial_slug)}&brand_id=eq.${ctx.brand.id}&is_active=eq.true&select=id,front_id`);
+      if (!ed || (ed.front_id && ed.front_id !== ctx.front.id) || (ctx.profile.narration_policy.editorial_refs && !ctx.profile.narration_policy.editorial_refs.includes(ed.id))) throw new Error('Editoria incompatível com esta frente.');
+      const speaker = narrationEmitter({ ...ctx.profile, emitter_id: ctx.emitter.id }, ed.id, opts.narrator);
+      if (speaker !== ctx.emitter.id) {
+        const author = ctx.authorial_emitter ?? await one<CtxEmitter>(`/emitters?id=eq.${speaker}&brand_id=eq.${ctx.brand.id}&kind=eq.person&status=eq.active&select=*`);
+        if (!author) throw new Error('Emissor autoral não disponível neste perfil.');
+        ctx.emitter = author;
+      }
+      ctx.narration = { emitter_id: ctx.emitter.id, editorial_id: ed.id, kind: speaker === ctx.profile.narration_policy.authorial_emitter_ref ? 'authorial' : 'default' };
+      ctx.summary = contextSummary(ctx);
+    }
+    ctx.snapshot_id = await saveSnapshot(userId, ctx);
+  }
   return ctx;
 }
 

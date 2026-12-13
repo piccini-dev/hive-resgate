@@ -55,6 +55,7 @@ const F: Record<Exclude<SetupBlock, 'brand'>, Field[]> = {
     { key: 'name', label: 'Nome', type: 'text' }, { key: 'objetivo', label: 'Propósito', type: 'textarea' }, { key: 'territorio', label: 'Território', type: 'text' },
     { key: 'front_ref', label: 'Frente (vazio = todas)', type: 'ref', ref: 'fronts', optional: true }, { key: 'perguntas', label: 'Perguntas que responde (uma por linha)', type: 'list' },
     { key: 'material', label: 'Material-fonte', type: 'textarea' }, { key: 'exemplo', label: 'Exemplo de pauta', type: 'textarea' },
+    { key: 'fazer', label: 'Quando e como usar (um critério por linha)', type: 'list' }, { key: 'evitar', label: 'Limites (um por linha)', type: 'list' },
   ],
 };
 const TITLE_FIELD: Record<Exclude<SetupBlock, 'brand'>, string> = { emitters: 'name', fronts: 'name', audiences: 'name', profiles: 'name', editorials: 'name' };
@@ -120,11 +121,17 @@ export function BlockCard({ block, proposal, draft, busy, onGenerate, onChange, 
                         <p className="font-semibold">{String(it[TITLE_FIELD[block as Exclude<SetupBlock, 'brand'>]] ?? '—')}
                           <span className="ml-2 text-[11px] font-normal text-muted-foreground">{ACTION_LABELS[it.action]}</span></p>
                         <div className="flex items-center gap-1.5">
+                          {block === 'editorials' && <label className="flex items-center gap-1 text-xs"><input type="checkbox" aria-label={`Usar editoria ${String(it.name)}`} checked={it.selected !== false} onChange={(e) => {
+                            const items = [...proposal.items!]; items[i] = { ...it, selected: e.target.checked }; onChange({ ...proposal, items, status: 'proposed' }, 'seleção editorial revisada');
+                          }} />Usar neste perfil</label>}
+                          {block === 'editorials' && it.selected !== false && <label className="flex items-center gap-1 text-xs"><input type="checkbox" aria-label={`Narrativa autoral em ${String(it.name)}`} disabled={!draft.profiles.some((p) => !!(p.narration_policy as { authorial_emitter_ref?: string } | undefined)?.authorial_emitter_ref && (!it.front_ref || it.front_ref === p.front_id))} checked={it.authorial === true} onChange={(e) => {
+                            const items = [...proposal.items!]; items[i] = { ...it, authorial: e.target.checked }; onChange({ ...proposal, items, status: 'proposed' }, 'exceção autoral revisada');
+                          }} />Exceção autoral</label>}
                           <OriginTag o={it.origin} />
                           <button type="button" className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => setEditing(i)} aria-label="Editar item" data-testid="item-edit"><Pencil className="h-3.5 w-3.5" /></button>
                           {it.action === 'create'
                             ? <button type="button" className="rounded p-1 text-muted-foreground hover:text-rose-600" aria-label="Remover item" onClick={() => onChange({ ...proposal, items: proposal.items!.filter((_, j) => j !== i), status: 'proposed' }, 'item removido')}><Trash2 className="h-3.5 w-3.5" /></button>
-                            : block !== 'emitters' && <button type="button" className="rounded p-1 text-muted-foreground hover:text-rose-600" aria-label={it.action === 'archive' ? 'Manter item' : 'Arquivar item'}
+                            : block !== 'emitters' && block !== 'editorials' && <button type="button" className="rounded p-1 text-muted-foreground hover:text-rose-600" aria-label={it.action === 'archive' ? 'Manter item' : 'Arquivar item'}
                                 onClick={() => { const items = [...proposal.items!]; items[i] = { ...it, action: it.action === 'archive' ? 'keep' : 'archive', origin: 'declared' }; onChange({ ...proposal, items, status: 'proposed' }, 'arquivar/manter'); }}>
                                 {it.action === 'archive' ? <Undo2 className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}</button>}
                         </div>

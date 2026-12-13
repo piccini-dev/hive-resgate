@@ -122,7 +122,7 @@ Deno.serve(async (req: Request) => {
 
     // Contexto de atuação (perfil): conteúdo existente reusa o snapshot; novo cria um.
     const rctx = await resolveAndSnapshot(userId, {
-      content_id: input.content_id ?? null, campaign_id: idea.campaign_id, profile_id: idea.profile_id,
+      content_id: input.content_id ?? null, campaign_id: idea.campaign_id, profile_id: idea.profile_id, editorial_slug: idea.editorial_slug,
     }).catch((e) => { console.warn('[content-develop] contexto indisponível:', (e as Error).message); return null; });
 
     const genBody = (briefing: string) => ({

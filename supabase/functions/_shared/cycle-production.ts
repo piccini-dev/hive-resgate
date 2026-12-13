@@ -50,9 +50,10 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     fetchRest<Row[]>(`/content_base_uses?cycle_id=eq.${cycleId}&user_id=eq.${userId}&select=*,content:contents(id,title,editorial_slug,strategic_function),version:content_base_versions(body,status)`),
     fetchRest<Row[]>(`/format_capabilities?select=platform,format,min_units,max_units,notes`),
     fetchRest<Row[]>(`/design_variacoes?status=eq.frozen&ativo=eq.true&select=id,manifestacao_id,nome,operacao${scope}`),
-    fetchRest<Row[]>(`/bee_editorials?select=slug,name,description${scope}`),
+    fetchRest<Row[]>(`/bee_editorials?select=id,slug,name,description,front_id${scope}`),
     opts.stock ? motherStock(userId, campaign.profile_id ?? null, cycleId) : Promise.resolve(null),
   ]);
+  const permittedEditorials = editorials.filter((e) => (!e.front_id || e.front_id === ctx.front.id) && (!ctx.profile.narration_policy?.editorial_refs || ctx.profile.narration_policy.editorial_refs.includes(e.id)));
   const all = new Map(originals.map(c => [c.id, c]));
   const versionOf = new Map<string, string>();
   for (const c of stock?.mothers ?? []) {
@@ -67,7 +68,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     all.set(use.content_id, { ...use.content, id: use.content_id, body: use.version.body });
     versionOf.set(use.content_id, use.version_id);
   }
-  const material = (id: string) => distinctMaterial<Row>(stock?.material.get(id) ?? [], 6, stock?.taken.get(id) ?? []);
+  const material = (id: string) => distinctMaterial<Row & { title: string }>((stock?.material.get(id) ?? []).map((row): Row & { title: string } => ({ ...row, title: String(row.title ?? '') })), 6, stock?.taken.get(id) ?? []);
   // shortcut: no modo estoque, até 15 mães (os com mais material livre) e 2500 caracteres de texto cada,
   // para a chamada caber no tempo da função; com estoque muito maior, pré-filtrar pela estratégia/editoria.
   const bases = opts.stock
@@ -81,7 +82,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   const said = await fetchRest<Row[]>(`/user_posts?user_id=eq.${userId}&content_id=in.(${bases.map(c=>c.id).join(',')})&status=in.(approved,scheduled,published)&select=content_id,platform,format,title,caption,carousel_text,plan_id,metadata,created_at&order=created_at.desc&limit=300`);
   const planIds = [...new Set(said.map(p=>p.plan_id).filter(Boolean))];
   const usedPlans = planIds.length ? await fetchRest<Row[]>(`/content_piece_plans?user_id=eq.${userId}&id=in.(${planIds.join(',')})&select=id,approach`) : [];
-  const alreadySaid = publishedByBase(said.map(p=>({...p,text:memoryText(p)??''})), new Map(usedPlans.map(p=>[p.id,p.approach])));
+  const alreadySaid = publishedByBase(said.map(p=>({content_id:p.content_id??null,platform:p.platform,format:p.format,created_at:p.created_at,plan_id:p.plan_id,metadata:p.metadata,text:memoryText(p)??''})), new Map(usedPlans.map(p=>[p.id,p.approach])));
   const families = [...new Set(variants.map(v => v.manifestacao_id))].filter(f => ['M01','M03'].includes(f) || (f==='M02' && emitterHasPhotos(ctx)));
   // Rede escolhida na campanha vale como filtro: a proposta nem enxerga a rede que o produtor não quer.
   const networks: string[] = Array.isArray(campaign.metadata?.networks) ? campaign.metadata.networks : [];
@@ -108,7 +109,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   const usr = JSON.stringify({ campanha: { name: campaign.name, intent: campaign.intent, strategy: campaign.strategy }, ciclo: { start: cycle.start_date, end: cycle.end_date, plan: cycle.plan, objetivo: weekObjective(campaign.strategy, cycle.idx) },
     bases: bases.map(c => ({ ...c, body: { frase:c.body?.frase, texto:String(c.body?.texto??'').slice(0,opts.stock?2500:6000) }, ja_publicado: alreadySaid.get(c.id) ?? [],
       ...(opts.stock ? { material: material(c.id).map(d => ({ id: d.id, title: d.title, summary: d.summary, excerpt: d.excerpt, kind: d.kind })) } : {}) })),
-    editorias: editorials, capacidades: supported, familias: families, receitas: variants.filter(v => families.includes(v.manifestacao_id)) });
+    editorias: permittedEditorials, capacidades: supported, familias: families, receitas: variants.filter(v => families.includes(v.manifestacao_id)) });
   // Não use um segundo julgamento semântico sobre ideias curtas: com centenas
   // de posts anteriores ele recusava sistematicamente o planejamento (422).
   // A proteção de repetição substantiva CONTINUA na escrita de image/script:
@@ -116,7 +117,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   const choices = {
     baseIds: bases.map(b => b.id),
     formats: supported.map(c => ({platform:c.platform,format:c.format})),
-    families, editorialSlugs: editorials.map(e => e.slug),
+    families, editorialSlugs: permittedEditorials.map(e => e.slug),
     ...(opts.stock ? { material: new Map(bases.map(c => [c.id, material(c.id).map(d => d.id as string)])) } : {}),
   };
   // Uma resposta com todos os itens fora das listas travava o produtor; a Hive tenta mais uma vez.
