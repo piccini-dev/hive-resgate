@@ -36,7 +36,7 @@ O rollback restaura a função de ativação e a composição anteriores e remov
 - Suíte pura: 238 testes aprovados (inclui 8 cenários novos da #141).
 - Runtime Deno sem rede: 3 cenários de contexto em rascunho aprovados.
 - PostgreSQL em memória: 13 verificações aprovadas, incluindo aplicação idempotente, consolidação, editoria inédita, histórico, aprendizado, atribuição congelada por peça e rollback. Executar com `HIVE_SETUP_RUNTIME=<diretório de ferramentas temporárias com @electric-sql/pglite> node e2e/local/identity-setup.mjs`. Ferramenta externa temporária, sem alterar as dependências da aplicação.
-- F17 atualizado para a etapa editorial e calibração inédita; acrescenta três repetições do percurso de retomada/consolidação. Execução integrada ainda pendente no momento desta escrita.
+- F17 atualizado para a etapa editorial e calibração inédita; acrescenta três repetições do percurso de retomada/consolidação. 38 E2E dirigidos aprovados no primeiro commit. O pacote final passou pelo diagnóstico, dirigidos e estabilidade; a descoberta da suíte completa encontrou um teste Deno com extensão de teste Playwright. Arquivo renomeado para `identity-draft.deno.ts`; nova validação completa pendente no commit corrigido.
 - Regressão completa: pendente. O runner `regressao-local.yml` é o caminho permitido; `regressao.yml` usa produção e não deve ser disparado nesta entrega.
 - Nenhum deploy ou modificação direta em dados de produção durante a implementação e os testes locais.
 
