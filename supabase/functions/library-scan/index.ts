@@ -101,7 +101,9 @@ async function scanBatch(doc: Doc, apiKey: string): Promise<(Result & { done: bo
 
 // Uma chamada por reserva. Sem retry/fallback pago e sem chave global.
 async function synthesisTick(): Promise<number> {
-  if (Deno.env.get('HIVE_CONCEPTUAL_SYNTHESIS') !== 'enabled') return 0;
+  // O claim administrativo no banco é o gate autoritativo, desativado por padrão.
+  // Mantém a opção de desligamento emergencial explícito por ambiente.
+  if (Deno.env.get('HIVE_CONCEPTUAL_SYNTHESIS') === 'disabled') return 0;
   const claim = await rest<{run_id:string;user_id:string;input:TerritoryInput}|null>('/rpc/claim_knowledge_synthesis_151',{method:'POST',body:'{}'});
   if (!claim) return 0;
   const model = 'gemini-3.1-flash-lite';
