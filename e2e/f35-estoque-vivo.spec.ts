@@ -97,6 +97,9 @@ test.describe('F35 · estoque vivo', () => {
     await sql('select public.refresh_knowledge_cycle()');
     await page.goto('/conteudos-mae');
     const panel=page.getByTestId('knowledge-cycle');
+    await expect(panel.getByRole('checkbox',{name:/capacidade.*vendas/})).not.toBeVisible();
+    await expect(panel.getByText('Saúde do seu conhecimento')).toBeVisible();
+    await panel.getByText('Detalhes da análise e curadoria manual').click();
     await panel.getByRole('checkbox',{name:/capacidade.*vendas/}).check();
     await panel.getByLabel('Perfil do rascunho').selectOption({index:1});
     await panel.getByPlaceholder('Título do conteúdo mãe').fill('E2E Equilíbrio da operação');
@@ -104,6 +107,18 @@ test.describe('F35 · estoque vivo', () => {
     await panel.getByRole('button',{name:'Salvar para validação'}).click();
     await expect(page.getByTestId('mother-proposals')).toContainText('E2E Equilíbrio da operação');
     await expect(panel.getByRole('checkbox',{name:/capacidade.*vendas/})).toHaveCount(0);
+    await expect(page.getByTestId('mother-proposals')).toContainText('3 trechos da Biblioteca');
+    await page.goto('/configuracoes');
+    const autonomy=page.locator('#autonomia');
+    await expect(autonomy.getByRole('radio',{name:/Equilibrada/})).toBeChecked();
+    await autonomy.getByRole('radio',{name:/Assistida/}).check();
+    await expect(autonomy.getByRole('radio',{name:/Assistida/})).toBeEnabled();
+    await expect(autonomy.getByRole('radio',{name:/Assistida/})).toBeChecked();
+    await page.reload();
+    await expect(autonomy.getByRole('radio',{name:/Assistida/})).toBeChecked();
+    await autonomy.getByRole('radio',{name:/Equilibrada/}).check();
+    await expect(autonomy.getByRole('radio',{name:/Equilibrada/})).toBeEnabled();
+    await expect(autonomy.getByRole('radio',{name:/Equilibrada/})).toBeChecked();
   });
 
   test('Biblioteca › Ver descobertas lista tipo, tags e origem; filtra soltas, descarta e varre agora', async ({ page }) => {

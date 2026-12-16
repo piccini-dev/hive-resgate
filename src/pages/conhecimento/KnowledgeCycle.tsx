@@ -1,3 +1,4 @@
+import { Recommendations } from './Curation';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -10,7 +11,7 @@ import type { Content } from '@/types';
 import type { KnowledgeDiscovery, DiscoveryAvailability } from '@/types/discovery';
 
 type Topic = { a: string; b: string; signature: string; ids: string[] };
-type Cycle = { topics: Topic[]; checked_at: string | null };
+type Cycle = { autonomy: string; topics: Topic[]; checked_at: string | null };
 type Props = {
   stock: { discoveries: KnowledgeDiscovery[]; availability: DiscoveryAvailability[] };
   entries: { content: Content; version: unknown }[];
@@ -40,7 +41,9 @@ export function KnowledgeCycle({ stock, entries, current, reload }: Props) {
       if (!live || !active.length) return;
       const brand_id = 'eq.' + active[0].brand_id;
       const [summary, shares, reviews] = await Promise.all([
-        current ? null : db.selectOne<Cycle>('knowledge_cycles', { brand_id, select: 'topics,checked_at' }),
+        current
+          ? null
+          : db.selectOne<Cycle>('knowledge_cycles', { brand_id, select: 'topics,checked_at,autonomy' }),
         current
           ? db.select<{ profile_id: string }>('mother_shares', { brand_id, content_id: 'eq.' + current.id })
           : [],
@@ -152,156 +155,173 @@ export function KnowledgeCycle({ stock, entries, current, reload }: Props) {
   return (
     <section className="space-y-3 rounded-xl border bg-card p-4 text-sm" data-testid="knowledge-cycle">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Da Biblioteca aos conteúdos mãe</h2>
+        <h2 className="font-semibold">Saúde do seu conhecimento</h2>
         <span className="text-xs text-muted-foreground">
           {cycle?.checked_at
             ? 'Temas revistos em ' + new Date(cycle.checked_at).toLocaleString('pt-BR')
             : 'Próxima revisão automática pendente'}
         </span>
       </div>
-      <div className="grid gap-2 sm:grid-cols-3">
-        {[
-          [linked.length + ' de ' + active.length, 'descobertas vinculadas'],
-          [linked.filter((d) => free.has(d.id)).length, 'livres para produção'],
-          [loose.size, 'livres para novos vínculos'],
-        ].map(([n, label]) => (
-          <div key={label} className="rounded-lg bg-muted p-3">
-            <strong className="block text-lg">{n}</strong>
-            {label}
-          </div>
-        ))}
-      </div>
-      {!!gaps.length && (
-        <details>
-          <summary className="cursor-pointer">{gaps.length} sem material livre · ver onde renovar</summary>
-          {gaps.map(({ content, items }) => (
-            <p key={content.id} className="mt-1">
-              {content.title} · {items.length ? 'Material usado ou reservado' : 'Faltam fontes vinculadas'}
-            </p>
+      <p>
+        <strong>{valid.length}</strong> conteúdos mãe validados ·{' '}
+        <strong>{linked.filter((d) => free.has(d.id)).length}</strong> referências livres para produção.
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Autonomia{' '}
+        {cycle?.autonomy === 'auto' ? 'autônoma' : cycle?.autonomy === 'assisted' ? 'assistida' : 'equilibrada'} ·{' '}
+        <a className="underline" href="/configuracoes#autonomia">
+          Configurar
+        </a>
+      </p>
+      <Recommendations brand={brand} stock={stock.discoveries} profiles={profiles} valid={valid} reload={reload} />
+      <details className="space-y-3 border-t pt-3">
+        <summary className="cursor-pointer">Detalhes da análise e curadoria manual</summary>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {[
+            [linked.length + ' de ' + active.length, 'descobertas vinculadas'],
+            [linked.filter((d) => free.has(d.id)).length, 'livres para produção'],
+            [loose.size, 'livres para novos vínculos'],
+          ].map(([n, label]) => (
+            <div key={label} className="rounded-lg bg-muted p-3">
+              <strong className="block text-lg">{n}</strong>
+              {label}
+            </div>
           ))}
-        </details>
-      )}
-      <h3 className="font-medium">Temas encontrados em várias fontes ({topics.length})</h3>
-      {topics.length === 0 ? (
-        <p className="text-muted-foreground">
-          Ainda não há combinações disponíveis com três descobertas em duas fontes.
-        </p>
-      ) : (
-        <p className="text-muted-foreground">
-          Confira as fontes. Selecione até cinco temas para combinar em um rascunho ou enriquecer um conteúdo
-          existente.
-        </p>
-      )}
-      {topics.slice(0, expanded ? topics.length : 3).map((t) => (
-        <div className="border-t pt-2" key={t.signature}>
-          <div className="flex items-center justify-between gap-2">
-            <label>
-              <input
-                type="checkbox"
-                disabled={busy || (!selected.includes(t.signature) && picked.length >= 5)}
-                checked={selected.includes(t.signature)}
-                onChange={(e) =>
-                  select(e.target.checked ? [...selected, t.signature] : selected.filter((s) => s !== t.signature))
-                }
-              />{' '}
-              {t.a} · {t.b}
-            </label>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => void save('dismiss', { p_signature: t.signature })}
-            >
-              Dispensar tema
-            </Button>
-          </div>
+        </div>
+        {!!gaps.length && (
           <details>
-            <summary className="cursor-pointer text-xs text-muted-foreground">
-              {t.items.length} descobertas · conferir fontes
-            </summary>
-            {t.items.map((d) => (
-              <div key={d.id} className="my-2 rounded bg-muted p-2">
-                <strong>{d.title}</strong>
-                <p>{d.excerpt || d.summary}</p>
-                {d.sources?.map((s, i) => (
-                  <small className="block" key={i}>
-                    {s.title}
-                    {s.chunk_index != null ? ' · trecho ' + s.chunk_index : ''}
-                  </small>
-                ))}
-              </div>
+            <summary className="cursor-pointer">{gaps.length} sem material livre · ver onde renovar</summary>
+            {gaps.map(({ content, items }) => (
+              <p key={content.id} className="mt-1">
+                {content.title} · {items.length ? 'Material usado ou reservado' : 'Faltam fontes vinculadas'}
+              </p>
             ))}
           </details>
-        </div>
-      ))}
-      {topics.length > 3 && (
-        <button className="underline" onClick={() => expand(!expanded)}>
-          {expanded ? 'Mostrar menos' : 'Ver todos os temas'}
-        </button>
-      )}
-      {!!ids.length && (
-        <fieldset disabled={busy} className="space-y-2 rounded-lg border p-3">
-          <legend>
-            {ids.length} descobertas distintas · {picked.map((t) => t.a + ' / ' + t.b).join(', ')}
-          </legend>
-          <select
-            className="w-full rounded border bg-background p-2"
-            aria-label="Destino das descobertas"
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-          >
-            <option value="">Criar rascunho</option>
-            {valid.map(({ content: c }) => (
-              <option key={c.id} value={c.id}>
-                Enriquecer · {c.title}
-              </option>
-            ))}
-          </select>
-          {!target && (
-            <>
-              <select
-                aria-label="Perfil do rascunho"
-                className="w-full rounded border bg-background p-2"
-                value={profile}
-                onChange={(e) => setProfile(e.target.value)}
+        )}
+        <h3 className="font-medium">Temas encontrados em várias fontes ({topics.length})</h3>
+        {topics.length === 0 ? (
+          <p className="text-muted-foreground">
+            Ainda não há combinações disponíveis com três descobertas em duas fontes.
+          </p>
+        ) : (
+          <p className="text-muted-foreground">
+            Confira as fontes. Selecione até cinco temas para combinar em um rascunho ou enriquecer um conteúdo
+            existente.
+          </p>
+        )}
+        {topics.slice(0, expanded ? topics.length : 3).map((t) => (
+          <div className="border-t pt-2" key={t.signature}>
+            <div className="flex items-center justify-between gap-2">
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={busy || (!selected.includes(t.signature) && picked.length >= 5)}
+                  checked={selected.includes(t.signature)}
+                  onChange={(e) =>
+                    select(
+                      e.target.checked ? [...selected, t.signature] : selected.filter((s) => s !== t.signature),
+                    )
+                  }
+                />{' '}
+                {t.a} · {t.b}
+              </label>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void save('dismiss', { p_signature: t.signature })}
               >
-                <option value="">Escolha o perfil</option>
-                {profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <Input
-                placeholder="Título do conteúdo mãe"
-                maxLength={180}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-              <Textarea
-                placeholder="Qual é a ideia central que une essas fontes?"
-                maxLength={6000}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-              />
-            </>
-          )}
-          <Button
-            variant="accent"
-            disabled={!target && (!profile || !title.trim() || !body.trim())}
-            onClick={() =>
-              void save(
-                target ? 'link' : 'draft',
-                target
-                  ? { p_ids: ids, p_content: target }
-                  : { p_ids: ids, p_title: title, p_text: body, p_profile: profile },
-              )
-            }
-          >
-            {target ? 'Vincular sem alterar o texto' : 'Salvar para validação'}
-          </Button>
-        </fieldset>
-      )}
+                Dispensar tema
+              </Button>
+            </div>
+            <details>
+              <summary className="cursor-pointer text-xs text-muted-foreground">
+                {t.items.length} descobertas · conferir fontes
+              </summary>
+              {t.items.map((d) => (
+                <div key={d.id} className="my-2 rounded bg-muted p-2">
+                  <strong>{d.title}</strong>
+                  <p>{d.excerpt || d.summary}</p>
+                  {d.sources?.map((s, i) => (
+                    <small className="block" key={i}>
+                      {s.title}
+                      {s.chunk_index != null ? ' · trecho ' + s.chunk_index : ''}
+                    </small>
+                  ))}
+                </div>
+              ))}
+            </details>
+          </div>
+        ))}
+        {topics.length > 3 && (
+          <button className="underline" onClick={() => expand(!expanded)}>
+            {expanded ? 'Mostrar menos' : 'Ver todos os temas'}
+          </button>
+        )}
+        {!!ids.length && (
+          <fieldset disabled={busy} className="space-y-2 rounded-lg border p-3">
+            <legend>
+              {ids.length} descobertas distintas · {picked.map((t) => t.a + ' / ' + t.b).join(', ')}
+            </legend>
+            <select
+              className="w-full rounded border bg-background p-2"
+              aria-label="Destino das descobertas"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+            >
+              <option value="">Criar rascunho</option>
+              {valid.map(({ content: c }) => (
+                <option key={c.id} value={c.id}>
+                  Enriquecer · {c.title}
+                </option>
+              ))}
+            </select>
+            {!target && (
+              <>
+                <select
+                  aria-label="Perfil do rascunho"
+                  className="w-full rounded border bg-background p-2"
+                  value={profile}
+                  onChange={(e) => setProfile(e.target.value)}
+                >
+                  <option value="">Escolha o perfil</option>
+                  {profiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <Input
+                  placeholder="Título do conteúdo mãe"
+                  maxLength={180}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+                <Textarea
+                  placeholder="Qual é a ideia central que une essas fontes?"
+                  maxLength={6000}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                />
+              </>
+            )}
+            <Button
+              variant="accent"
+              disabled={!target && (!profile || !title.trim() || !body.trim())}
+              onClick={() =>
+                void save(
+                  target ? 'link' : 'draft',
+                  target
+                    ? { p_ids: ids, p_content: target }
+                    : { p_ids: ids, p_title: title, p_text: body, p_profile: profile },
+                )
+              }
+            >
+              {target ? 'Vincular sem alterar o texto' : 'Salvar para validação'}
+            </Button>
+          </fieldset>
+        )}
+      </details>
     </section>
   );
 }

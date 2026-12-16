@@ -1,3 +1,4 @@
+import { Autonomy } from '../conhecimento/Curation';
 // Configuracoes do user.
 // Abas: Perfil, Contas e Integrações.
 
@@ -190,6 +191,7 @@ export function SettingsPage() {
         <h1 className="font-display text-3xl font-bold">Configuracoes</h1>
         <p className="mt-1 text-sm text-muted-foreground">Perfil, contas e integrações.</p>
       </header>
+      <Autonomy/>
 
       {/* Volta do OAuth de uma conta (Contas) abre direto na aba Contas. */}
       <Tabs defaultValue={(location.state as {tab?:string}|null)?.tab==='accounts'||(typeof window !== 'undefined' && sessionStorage.getItem(IG_ACCOUNT_STATE_KEY)) ? 'accounts' : 'profile'}>
