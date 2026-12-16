@@ -169,6 +169,9 @@ async function main() {
     await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000001_knowledge_cycle.sql'),'utf8'));
     await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000002_curadoria.sql'),'utf8'));
     await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000003_conceptual_guard.sql'),'utf8'));
+    await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000004_semantic_diagnostics.sql'),'utf8'));
+    // Verifica compilação, hash da versão validada e ausência de acesso público.
+    await db.query(await readFile(path.join(ROOT,'e2e/local/semantic-diagnostics.sql'),'utf8'));
     const password='LocalOnly!'+randomBytes(20).toString('hex'),email='e2e-local@example.test';
     const created=await fetch(backend+'/auth/v1/admin/users',{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'},body:JSON.stringify({email,password,email_confirm:true})});
     const user=await created.json();if(!created.ok)throw Error('Auth local: '+created.status+' '+JSON.stringify(user));
