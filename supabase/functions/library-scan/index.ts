@@ -1,13 +1,10 @@
 // Edge function: library-scan — varredura da Biblioteca (estoque vivo, docs/plano/CONTRATO-ESTOQUE.md §3).
 //   tick            {}             → cron (service role, sem x-bee-user-id): até 3 lotes no total, documentos mais antigos primeiro
 //   scan            { document_id } → próximo lote de 12 trechos daquele documento do usuário
-//   propose_mothers {}             → agrupa descobertas soltas e propõe até 2 conteúdos-mãe (pending_validation)
 // Toda escrita é por REST com service role e sempre filtrada pelo user_id do dono.
 import { checkRateLimit, errorResponse, getUserGeminiKey, internalUserId, isServiceCall, jsonResponse, logUsage, preflight, userIdFromAuth } from '../_shared/security.ts';
 import { callGeminiJson, svcHeaders } from '../_shared/gemini.ts';
-import { embedText } from '../_shared/embed.ts';
-import { hashText } from '../_shared/memory-text.ts';
-import { SCAN_BATCH, groupLoose, motherPrompt, parseDiscoveries, parseMother, parseVector, pickMother, scanPrompt } from '../_shared/discovery.ts';
+import { SCAN_BATCH, parseDiscoveries, scanPrompt } from '../_shared/discovery.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -54,44 +51,7 @@ async function claim(doc: Doc): Promise<Row | null> {
   return row ?? null;
 }
 
-// Mães validados do usuário com embedding do texto atual (recalcula quando o texto mudou).
-async function loadMothers(userId: string, apiKey: string, brand: string | null): Promise<Array<{ id: string; vec: number[] }>> {
-  if (!brand) return [];
-  const profiles = await rest<Row[]>(`/communication_profiles?brand_id=eq.${brand}&status=eq.active&select=id`);
-  if (!profiles.length) return [];
-  const versions = await rest<Row[]>(`/content_base_versions?user_id=eq.${userId}&status=eq.validated&select=content_id,body,ordinal&order=ordinal.desc&limit=1000`);
-  const latest = new Map<string, Row>();
-  for (const v of versions) if (!latest.has(v.content_id)) latest.set(v.content_id, v.body ?? {});
-  if (!latest.size) return [];
-  const contents = await rest<Row[]>(`/contents?id=in.(${[...latest.keys()].join(',')})&user_id=eq.${userId}&profile_id=in.(${profiles.map(p=>p.id).join(",")})&status=neq.discarded&select=id,mother_embedding,mother_embedding_hash`);
-  const out: Array<{ id: string; vec: number[] }> = [];
-  for (const c of contents) {
-    const body = latest.get(c.id)!;
-    const text = `${String(body.frase ?? '').trim()}\n\n${String(body.texto ?? '').trim()}`.trim();
-    if (!text) continue;
-    const hash = hashText(text);
-    let vec = parseVector(c.mother_embedding);
-    if (!vec || c.mother_embedding_hash !== hash) {
-      vec = await embedText(apiKey, text, 'RETRIEVAL_DOCUMENT');
-      await rest(`/contents?id=eq.${c.id}&user_id=eq.${userId}`, {
-        method: 'PATCH', headers: { Prefer: 'return=minimal' },
-        body: JSON.stringify({ mother_embedding: JSON.stringify(vec), mother_embedding_hash: hash }),
-      });
-    }
-    out.push({ id: c.id, vec });
-  }
-  return out;
-}
-
-async function chunkVectors(userId: string, chunkIds: string[]): Promise<Map<string, number[]>> {
-  if (!chunkIds.length) return new Map();
-  const rows = await rest<Row[]>(`/knowledge_chunks?id=in.(${chunkIds.join(',')})&user_id=eq.${userId}&select=id,embedding`);
-  return new Map(rows.flatMap((r) => { const v = parseVector(r.embedding); return v ? [[r.id as string, v] as [string, number[]]] : []; }));
-}
-
-// Um lote de um documento: claim → IA marca → grava → liga ao mãe → avança o cursor.
-// Devolve null quando outro chamador está com o documento.
-async function scanBatch(doc: Doc, apiKey: string, mothersCache: Map<string, Array<{ id: string; vec: number[] }>>): Promise<(Result & { done: boolean }) | null> {
+async function scanBatch(doc: Doc, apiKey: string): Promise<(Result & { done: boolean }) | null> {
   const run = await claim(doc);
   if (!run) return null;
   const u = doc.user_id;
@@ -117,26 +77,7 @@ async function scanBatch(doc: Doc, apiKey: string, mothersCache: Map<string, Arr
         }))),
       }) : [];
       found = inserted.length;
-      // Ligação falhar não desfaz o lote: as descobertas já gravadas ficam soltas (viram proposta de mãe)
-      // e o cursor avança, senão o próximo lote releria os mesmos trechos.
-      if (found) try {
-        const key = u + ':' + doc.brand_id;
-        if (!mothersCache.has(key)) mothersCache.set(key, await loadMothers(u, apiKey, doc.brand_id));
-        const mothers = mothersCache.get(key)!;
-        const vecs = mothers.length ? await chunkVectors(u, inserted.map((d) => d.chunk_id)) : new Map();
-        for (const d of inserted) {
-          const vec = vecs.get(d.chunk_id);
-          const hit = vec ? pickMother(vec, mothers) : null;
-          if (!hit) continue;
-          await rest(`/knowledge_discoveries?id=eq.${d.id}&user_id=eq.${u}`, {
-            method: 'PATCH', headers: { Prefer: 'return=minimal' },
-            body: JSON.stringify({ content_id: hit.content_id, link_similarity: hit.similarity, updated_at: new Date().toISOString() }),
-          });
-          linked++;
-        }
-      } catch (e) {
-        console.warn('[library-scan] link', doc.id, safeError(e));
-      }
+      // O revisor periódico aplica a política de autonomia também a novas descobertas.
     }
     // Lote incompleto = fim do documento (chunk_count pode estar acima do que existe).
     const last = chunks.at(-1)?.chunk_index ?? next - 1;
@@ -169,7 +110,6 @@ async function tick(): Promise<Result> {
   const owners = [...new Set(pending.map((d) => d.user_id))];
   const settings = owners.length ? await rest<Row[]>(`/user_settings?user_id=in.(${owners.join(',')})&gemini_api_key=not.is.null&select=user_id,gemini_api_key`) : [];
   const keys = new Map<string, string>(settings.map((s) => [s.user_id as string, s.gemini_api_key as string]));
-  const mothers = new Map<string, Array<{ id: string; vec: number[] }>>();
   let batches = 0;
   for (const doc of pending) {
     if (batches >= TICK_BATCHES) break;
@@ -178,7 +118,7 @@ async function tick(): Promise<Result> {
     while (batches < TICK_BATCHES) {
       let r;
       try {
-        r = await scanBatch(doc, apiKey, mothers);
+        r = await scanBatch(doc, apiKey);
       } catch (e) {
         batches++;
         console.error('[library-scan] tick', doc.id, safeError(e));
@@ -192,54 +132,6 @@ async function tick(): Promise<Result> {
     }
   }
   return total;
-}
-
-async function proposeMothers(userId: string, apiKey: string): Promise<Result> {
-  const res: Result = { processed: 0, found: 0, linked: 0, proposed: 0 };
-  // Rotação diária apenas para o pedido manual. Os temas gratuitos usam todo o acervo.
-  const pool = `/knowledge_discoveries?user_id=eq.${userId}&status=eq.active&content_id=is.null&chunk_id=not.is.null&knowledge_documents.archived=eq.false&order=created_at.asc,id.asc`;
-  const ids: string[] = [];
-  for (;;) {
-    const page = await rest<Row[]>(`${pool}&select=id,knowledge_documents!inner(id)&limit=500&offset=${ids.length}`);
-    ids.push(...page.map(d => d.id));
-    if (page.length < 500) break;
-  }
-  const start = Math.floor(Date.now()/86400000)*120 % (ids.length || 1);
-  const windowIds = [...ids.slice(start),...ids.slice(0,start)].slice(0,120);
-  const loose = ids.length ? await rest<Row[]>(`${pool}&id=in.(${windowIds.join(',')})&select=id,brand_id,title,summary,excerpt,kind,tags,chunk_id,knowledge_documents!inner(id)`) : [];
-  const vecs = await chunkVectors(userId, [...new Set(loose.map((d) => d.chunk_id as string))]);
-  const items = loose.filter((d) => vecs.has(d.chunk_id)).map((d) => ({ id: d.id as string, brand: d.brand_id as string, vec: vecs.get(d.chunk_id)!, tags: (d.tags ?? []) as string[] }));
-  res.processed = items.length;
-  // Um mãe é de uma marca só (o perfil vem dela): agrupa dentro de cada marca.
-  const brands = [...new Set(items.map((it) => it.brand))];
-  for (const ids of brands.flatMap((b) => groupLoose(items.filter((it) => it.brand === b))).slice(0, 2)) {
-    const group = ids.map((id) => loose.find((d) => d.id === id)!);
-    const { sys, usr } = motherPrompt(group.map((d) => ({ title: d.title, summary: d.summary, excerpt: d.excerpt ?? '', kind: d.kind ?? '' })));
-    const ai = await callGeminiJson<unknown>(apiKey, sys, usr, { temperature: 0.6, maxOutputTokens: 3000 });
-    await logUsage({ userId, provider: 'gemini', product: 'text', model: ai.model_used, tokens_input: ai.usage.input, tokens_output: ai.usage.output, metadata: { fn: 'library-scan', action: 'propose_mothers' } });
-    const mother = parseMother(ai.data);
-    if (!mother) continue;
-    const [profile] = await rest<Row[]>(`/communication_profiles?brand_id=eq.${group[0].brand_id}&status=eq.active&select=id&order=is_default.desc,created_at.asc&limit=1`);
-    const [content] = await rest<Row[]>(`/contents?select=id`, {
-      method: 'POST', headers: RETURN_ROWS,
-      body: JSON.stringify({
-        user_id: userId, title: mother.title, status: 'pending_validation', validation_format: 'knowledge_base',
-        body: { frase: mother.frase, texto: mother.texto }, profile_id: profile?.id ?? null, versions: [], position: 0,
-        metadata: { purpose: 'knowledge_base', origin: 'discovery', discovery_ids: ids },
-      }),
-    });
-    const taken = await rest<Row[]>(`/knowledge_discoveries?user_id=eq.${userId}&id=in.(${ids.join(',')})&status=eq.active&content_id=is.null&select=id`, {
-      method: 'PATCH', headers: RETURN_ROWS,
-      body: JSON.stringify({ status: 'drafted', content_id: content.id, updated_at: new Date().toISOString() }),
-    });
-    // Outra chamada levou o grupo inteiro (duplo clique): o mãe ficaria sem material.
-    if (!taken.length) {
-      await rest(`/contents?id=eq.${content.id}&user_id=eq.${userId}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
-      continue;
-    }
-    res.proposed++;
-  }
-  return res;
 }
 
 Deno.serve(async (req: Request) => {
@@ -269,11 +161,10 @@ Deno.serve(async (req: Request) => {
       const [doc] = await rest<Doc[]>(`/knowledge_documents?id=eq.${input.document_id}&user_id=eq.${userId}&archived=eq.false&select=${DOC_COLS}`);
       if (!doc) return errorResponse('Documento não encontrado', 404);
       if (!doc.brand_id) return errorResponse('Documento sem marca', 400);
-      const r = await scanBatch(doc, apiKey, new Map());
+      const r = await scanBatch(doc, apiKey);
       if (!r) return jsonResponse({ success: true, processed: 0, found: 0, linked: 0, proposed: 0 });
       return jsonResponse({ success: true, processed: r.processed, found: r.found, linked: r.linked, proposed: 0 });
     }
-    if (input.action === 'propose_mothers') return jsonResponse({ success: true, ...(await proposeMothers(userId, apiKey)) });
     return errorResponse('action inválida', 400);
   } catch (e) {
     console.error('[library-scan]', safeError(e));
