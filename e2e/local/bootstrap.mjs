@@ -174,6 +174,9 @@ async function main() {
     await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000006_synthesis_finish.sql'),'utf8'));
     await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000007_semantic_links.sql'),'utf8'));
     await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000008_synthesis_multiperfil.sql'),'utf8'));
+    await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000009_synthesis_retry.sql'),'utf8'));
+    await db.query(await readFile(path.join(ROOT,'supabase/rollback/20261216000009_synthesis_retry.sql'),'utf8'));
+    await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000009_synthesis_retry.sql'),'utf8'));
     await db.query(await readFile(path.join(ROOT,'e2e/local/synthesis-claim.sql'),'utf8'));
     // Verifica compilação, hash da versão validada e ausência de acesso público.
     await db.query(await readFile(path.join(ROOT,'e2e/local/semantic-diagnostics.sql'),'utf8'));
@@ -184,6 +187,7 @@ async function main() {
     if(process.env.GITHUB_ACTIONS==='true')console.log('::add-mask::'+password);
     await db.query("INSERT INTO user_settings(user_id,gemini_api_key) VALUES($1,'local-fake-key-no-ai') ON CONFLICT(user_id) DO UPDATE SET gemini_api_key=excluded.gemini_api_key",[userId]);
     await seedCatalogs(db,userId,backend);
+    await db.query(await readFile(path.join(ROOT,'e2e/local/synthesis-retry.sql'),'utf8'));
     await db.query("NOTIFY pgrst,'reload schema'");
     for(const id of ['media','design','packages']){
       const bucket={id,name:id,public:true,...(id==='media'?{file_size_limit:209715200,allowed_mime_types:['image/*','video/*','application/pdf','application/zip']}:{})};
