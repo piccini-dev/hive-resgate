@@ -87,7 +87,7 @@ async function swapMaterial(userId: string, plan: Row, claim?: string): Promise<
   const spentIds: string[] = Array.isArray(plan.discovery_ids) ? plan.discovery_ids : [];
   if (!spentIds.length || !plan.content_id || plan.status !== 'planned' || !claim || plan.generation_claim !== claim) return plan;
   const [all, free] = await Promise.all([
-    fetchRest<Row[]>(`/knowledge_discoveries?user_id=eq.${userId}&content_id=eq.${plan.content_id}&status=eq.active&select=id,title,kind&order=created_at.asc`),
+    fetchRest<{id:string; title:string; kind:string|null}[]>(`/knowledge_discoveries?user_id=eq.${userId}&content_id=eq.${plan.content_id}&status=eq.active&select=id,title,kind&order=created_at.asc`),
     fetchRest<Row[]>(`/discovery_availability?user_id=eq.${userId}&content_id=eq.${plan.content_id}&state=eq.livre&select=discovery_id`),
   ]);
   const freeIds = new Set(free.map(f => f.discovery_id));

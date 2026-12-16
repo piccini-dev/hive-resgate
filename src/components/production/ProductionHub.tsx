@@ -1,3 +1,4 @@
+import { stockPages } from '@/lib/discoveryApi';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
@@ -48,14 +49,15 @@ export function ProductionHub(props: Props) {
   const pending = pendingProduction(pieces);
   // Estoque: mães validados (última versão validada) + os já adotados no ciclo (versão congelada), com o material livre de cada um.
   async function loadStock() {
-    const [catalog, inCycle, free, found] = await Promise.all([
+    const [catalog, inCycle, free, found, shares] = await Promise.all([
       baseApi.catalog(), baseApi.listByCycle(cycle.id,false),
-      db.select<DiscoveryAvailability>('discovery_availability',{or:`(state.eq.livre,and(state.eq.reservada,reserved_cycle_id.eq.${cycle.id}))`,select:'discovery_id'}),
-      db.select<Material>('knowledge_discoveries',{status:'eq.active',content_id:'not.is.null',select:'id,title,kind,content_id',order:'created_at.asc'}),
+      stockPages<DiscoveryAvailability>('discovery_availability',{content_id:'not.is.null',or:`(state.eq.livre,and(state.eq.reservada,reserved_cycle_id.eq.${cycle.id}))`,select:'discovery_id'}),
+      stockPages<Material>('knowledge_discoveries',{status:'eq.active',content_id:'not.is.null',select:'id,title,kind,content_id',order:'created_at.asc,id.asc'}),
+      campaign.profile_id ? db.select<{content_id:string}>('mother_shares',{profile_id:'eq.'+campaign.profile_id,select:'content_id'}) : [],
     ]);
     const all=new Map<string,Content>();
     for(const {content,version} of catalog){
-      if(!version||(campaign.profile_id&&content.profile_id&&content.profile_id!==campaign.profile_id))continue;
+      if(!version||(campaign.profile_id&&content.profile_id&&content.profile_id!==campaign.profile_id&&!shares.some(s=>s.content_id===content.id)))continue;
       all.set(content.id,{...content,body:version.body,status:'validated',metadata:{...content.metadata,base_version_id:version.id}});
     }
     const adopted=inCycle.filter(c=>c.status==='validated');

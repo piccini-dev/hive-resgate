@@ -20,19 +20,28 @@ export async function cycleProductionContext(userId: string, cycleId: string) {
   return { cycle, campaign, ctx };
 }
 // Estoque vivo: mães validados do usuário (corpo da última versão validada) com o material livre de cada um.
+async function pages(path: string) {
+  const rows: Row[] = [];
+  for (;;) {
+    const page = await fetchRest<Row[]>(path + '&limit=500&offset=' + rows.length);
+    rows.push(...page);
+    if (page.length < 500) return rows;
+  }
+}
 async function motherStock(userId: string, profileId: string | null, cycleId: string) {
   // Material sem lista de ids na URL: com dezenas de mães, o in.(...) estoura o tamanho da requisição.
-  const [contents, versions, free, discoveries] = await Promise.all([
+  const [contents, versions, free, discoveries, shares] = await Promise.all([
     fetchRest<Row[]>(`/contents?user_id=eq.${userId}&status=neq.discarded&select=id,title,editorial_slug,strategic_function,profile_id`),
     fetchRest<Row[]>(`/content_base_versions?user_id=eq.${userId}&status=eq.validated&select=id,content_id,body&order=ordinal.desc`),
     // Material reservado pelo próprio ciclo conta como livre: a nova aprovação substitui o lote.
-    fetchRest<Row[]>(`/discovery_availability?user_id=eq.${userId}&or=(state.eq.livre,and(state.eq.reservada,reserved_cycle_id.eq.${cycleId}))&select=discovery_id`),
-    fetchRest<Row[]>(`/knowledge_discoveries?user_id=eq.${userId}&status=eq.active&content_id=not.is.null&select=id,title,summary,excerpt,kind,content_id&order=created_at.asc`),
+    pages(`/discovery_availability?content_id=not.is.null&order=discovery_id.asc&user_id=eq.${userId}&or=(state.eq.livre,and(state.eq.reservada,reserved_cycle_id.eq.${cycleId}))&select=discovery_id`),
+    pages(`/knowledge_discoveries?user_id=eq.${userId}&status=eq.active&content_id=not.is.null&select=id,title,summary,excerpt,kind,content_id&order=created_at.asc,id.asc`),
+    profileId ? fetchRest<Row[]>(`/mother_shares?user_id=eq.${userId}&profile_id=eq.${profileId}&select=content_id`) : [],
   ]);
   const latest = new Map<string, Row>();
   for (const v of versions) if (!latest.has(v.content_id)) latest.set(v.content_id, v);
-  // Mesmo filtro de voz do antigo seletor de bases: mãe de outro perfil não entra na campanha.
-  const mothers = contents.filter(c => latest.has(c.id) && (!profileId || !c.profile_id || c.profile_id === profileId));
+  // Mesmo filtro de voz do antigo seletor de bases: outro perfil só entra por compartilhamento explícito.
+  const mothers = contents.filter(c => latest.has(c.id) && (!profileId || !c.profile_id || c.profile_id === profileId || shares.some(s => s.content_id === c.id)));
   const freeIds = new Set(free.map(f => f.discovery_id));
   // taken: títulos do material que já virou peça (ou está reservado); as descobertas irmãs não voltam como "novas".
   const material = new Map<string, Row[]>(), taken = new Map<string, string[]>();

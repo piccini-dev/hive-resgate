@@ -55,12 +55,15 @@ async function claim(doc: Doc): Promise<Row | null> {
 }
 
 // Mães validados do usuário com embedding do texto atual (recalcula quando o texto mudou).
-async function loadMothers(userId: string, apiKey: string): Promise<Array<{ id: string; vec: number[] }>> {
+async function loadMothers(userId: string, apiKey: string, brand: string | null): Promise<Array<{ id: string; vec: number[] }>> {
+  if (!brand) return [];
+  const profiles = await rest<Row[]>(`/communication_profiles?brand_id=eq.${brand}&status=eq.active&select=id`);
+  if (!profiles.length) return [];
   const versions = await rest<Row[]>(`/content_base_versions?user_id=eq.${userId}&status=eq.validated&select=content_id,body,ordinal&order=ordinal.desc&limit=1000`);
   const latest = new Map<string, Row>();
   for (const v of versions) if (!latest.has(v.content_id)) latest.set(v.content_id, v.body ?? {});
   if (!latest.size) return [];
-  const contents = await rest<Row[]>(`/contents?id=in.(${[...latest.keys()].join(',')})&user_id=eq.${userId}&status=neq.discarded&select=id,mother_embedding,mother_embedding_hash`);
+  const contents = await rest<Row[]>(`/contents?id=in.(${[...latest.keys()].join(',')})&user_id=eq.${userId}&profile_id=in.(${profiles.map(p=>p.id).join(",")})&status=neq.discarded&select=id,mother_embedding,mother_embedding_hash`);
   const out: Array<{ id: string; vec: number[] }> = [];
   for (const c of contents) {
     const body = latest.get(c.id)!;
@@ -117,8 +120,9 @@ async function scanBatch(doc: Doc, apiKey: string, mothersCache: Map<string, Arr
       // Ligação falhar não desfaz o lote: as descobertas já gravadas ficam soltas (viram proposta de mãe)
       // e o cursor avança, senão o próximo lote releria os mesmos trechos.
       if (found) try {
-        if (!mothersCache.has(u)) mothersCache.set(u, await loadMothers(u, apiKey));
-        const mothers = mothersCache.get(u)!;
+        const key = u + ':' + doc.brand_id;
+        if (!mothersCache.has(key)) mothersCache.set(key, await loadMothers(u, apiKey, doc.brand_id));
+        const mothers = mothersCache.get(key)!;
         const vecs = mothers.length ? await chunkVectors(u, inserted.map((d) => d.chunk_id)) : new Map();
         for (const d of inserted) {
           const vec = vecs.get(d.chunk_id);
@@ -153,6 +157,8 @@ async function scanBatch(doc: Doc, apiKey: string, mothersCache: Map<string, Arr
 }
 
 async function tick(): Promise<Result> {
+  try { await rest<number>('/rpc/refresh_knowledge_cycle', { method: 'POST', body: '{}' }); }
+  catch (err) { console.warn('[library-scan] revisão', safeError(err)); }
   const total: Result = { processed: 0, found: 0, linked: 0, proposed: 0 };
   const docs = await rest<Doc[]>(`/knowledge_documents?archived=eq.false&chunk_count=gt.0&user_id=not.is.null&brand_id=not.is.null&select=${DOC_COLS}&order=created_at.asc&limit=1000`);
   const runs = await rest<Row[]>(`/knowledge_analysis_runs?select=document_id,user_id,status,next_chunk,started_at,finished_at&limit=5000`);
@@ -190,7 +196,17 @@ async function tick(): Promise<Result> {
 
 async function proposeMothers(userId: string, apiKey: string): Promise<Result> {
   const res: Result = { processed: 0, found: 0, linked: 0, proposed: 0 };
-  const loose = await rest<Row[]>(`/knowledge_discoveries?user_id=eq.${userId}&status=eq.active&content_id=is.null&chunk_id=not.is.null&select=id,brand_id,title,summary,excerpt,kind,tags,chunk_id&order=created_at.asc&limit=120`);
+  // Rotação diária apenas para o pedido manual. Os temas gratuitos usam todo o acervo.
+  const pool = `/knowledge_discoveries?user_id=eq.${userId}&status=eq.active&content_id=is.null&chunk_id=not.is.null&knowledge_documents.archived=eq.false&order=created_at.asc,id.asc`;
+  const ids: string[] = [];
+  for (;;) {
+    const page = await rest<Row[]>(`${pool}&select=id,knowledge_documents!inner(id)&limit=500&offset=${ids.length}`);
+    ids.push(...page.map(d => d.id));
+    if (page.length < 500) break;
+  }
+  const start = Math.floor(Date.now()/86400000)*120 % (ids.length || 1);
+  const windowIds = [...ids.slice(start),...ids.slice(0,start)].slice(0,120);
+  const loose = ids.length ? await rest<Row[]>(`${pool}&id=in.(${windowIds.join(',')})&select=id,brand_id,title,summary,excerpt,kind,tags,chunk_id,knowledge_documents!inner(id)`) : [];
   const vecs = await chunkVectors(userId, [...new Set(loose.map((d) => d.chunk_id as string))]);
   const items = loose.filter((d) => vecs.has(d.chunk_id)).map((d) => ({ id: d.id as string, brand: d.brand_id as string, vec: vecs.get(d.chunk_id)!, tags: (d.tags ?? []) as string[] }));
   res.processed = items.length;
@@ -203,7 +219,7 @@ async function proposeMothers(userId: string, apiKey: string): Promise<Result> {
     await logUsage({ userId, provider: 'gemini', product: 'text', model: ai.model_used, tokens_input: ai.usage.input, tokens_output: ai.usage.output, metadata: { fn: 'library-scan', action: 'propose_mothers' } });
     const mother = parseMother(ai.data);
     if (!mother) continue;
-    const [profile] = await rest<Row[]>(`/communication_profiles?brand_id=eq.${group[0].brand_id}&select=id&order=is_default.desc,created_at.asc&limit=1`);
+    const [profile] = await rest<Row[]>(`/communication_profiles?brand_id=eq.${group[0].brand_id}&status=eq.active&select=id&order=is_default.desc,created_at.asc&limit=1`);
     const [content] = await rest<Row[]>(`/contents?select=id`, {
       method: 'POST', headers: RETURN_ROWS,
       body: JSON.stringify({

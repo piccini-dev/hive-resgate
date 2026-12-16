@@ -1,3 +1,4 @@
+import { KnowledgeCycle } from "./KnowledgeCycle";
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Loader2, Plus, Sparkles } from 'lucide-react';
@@ -160,6 +161,7 @@ export function MotherContents() {
     </section> : current ? <section className="space-y-4 rounded-xl border bg-card p-5" data-testid="mother-detail">
       <Button variant="ghost" disabled={busy} onClick={() => { setCurrent(null); setParams({}); }}>Voltar ao acervo</Button>
       <h2 className="font-display text-xl font-semibold">{current.title}</h2>
+      {stock && entries && current.status==="validated" && <KnowledgeCycle key={current.id} current={current} stock={stock} entries={entries} reload={load}/>}
       <p className="text-xs text-muted-foreground">{current.status === 'validated' ? 'Validado' : isProposal(current) ? 'Proposto pela Hive · aguardando validação' : 'Rascunho · aguardando validação'}</p>
       {body ? <><div className="space-y-1 text-sm"><label htmlFor="mother-summary">Síntese</label><Textarea id="mother-summary" value={body.frase ?? ''} disabled={busy} onChange={e => setBody({ ...body, frase: e.target.value })}/></div>
         <div className="space-y-1 text-sm"><label htmlFor="mother-development">Desenvolvimento</label><Textarea id="mother-development" rows={16} value={body.texto ?? ''} disabled={busy} onChange={e => setBody({ ...body, texto: e.target.value })}/></div>
@@ -190,6 +192,7 @@ export function MotherContents() {
         <ul className="mt-2 space-y-2 text-xs">{history.filter(v => v.status === 'validated').map(v => <li key={v.id}>Versão {v.ordinal} · {v.validated_at ? new Date(v.validated_at).toLocaleDateString('pt-BR') : ''}<p className="text-muted-foreground">{v.body.frase}</p></li>)}</ul>
         <ul className="mt-3 space-y-2 text-xs">{[...new Set(uses.map(u => u.campaign_id))].map(id => <li key={id}><Link className="underline" to={`/campanhas/${id}`}>{campaignNames[id]}</Link> · versões {uses.filter(u => u.campaign_id === id).map(u => history.find(v => v.id === u.version_id)?.ordinal).filter(Boolean).filter((v,i,all) => all.indexOf(v) === i).join(', ')}</li>)}</ul></details>
     </section> : <>
+    {stock && entries && <KnowledgeCycle stock={stock} entries={entries} reload={load}/>}
     {entries && <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="hive-proposals" data-testid="mother-proposals">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="hive-proposals" className="font-semibold">Propostos pela Hive ({proposals.length})</h2>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(propose)}><Sparkles className="h-4 w-4"/>Pedir propostas</Button></div>
