@@ -171,6 +171,7 @@ async function main() {
     await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000003_conceptual_guard.sql'),'utf8'));
     await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000004_semantic_diagnostics.sql'),'utf8'));
     await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000005_synthesis_claim.sql'),'utf8'));
+    await db.query(await readFile(path.join(ROOT,'supabase/migrations/20261216000006_synthesis_finish.sql'),'utf8'));
     await db.query(await readFile(path.join(ROOT,'e2e/local/synthesis-claim.sql'),'utf8'));
     // Verifica compilação, hash da versão validada e ausência de acesso público.
     await db.query(await readFile(path.join(ROOT,'e2e/local/semantic-diagnostics.sql'),'utf8'));
