@@ -3,8 +3,9 @@
 //   scan            { document_id } → próximo lote de 12 trechos daquele documento do usuário
 // Toda escrita é por REST com service role e sempre filtrada pelo user_id do dono.
 import { checkRateLimit, errorResponse, getUserGeminiKey, internalUserId, isServiceCall, jsonResponse, logUsage, preflight, userIdFromAuth } from '../_shared/security.ts';
-import { callGeminiJson, svcHeaders } from '../_shared/gemini.ts';
+import { callGeminiJson, parseJsonLoose, svcHeaders } from '../_shared/gemini.ts';
 import { SCAN_BATCH, parseDiscoveries, scanPrompt } from '../_shared/discovery.ts';
+import { territoryPrompt, parseTerritory, TERRITORY_MAX_OUTPUT, type TerritoryInput } from '../_shared/territory.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -97,10 +98,48 @@ async function scanBatch(doc: Doc, apiKey: string): Promise<(Result & { done: bo
   }
 }
 
+
+// Uma chamada por reserva. Sem retry/fallback pago e sem chave global.
+async function synthesisTick(): Promise<number> {
+  if (Deno.env.get('HIVE_CONCEPTUAL_SYNTHESIS') !== 'enabled') return 0;
+  const claim = await rest<{run_id:string;user_id:string;input:TerritoryInput}|null>('/rpc/claim_knowledge_synthesis_151',{method:'POST',body:'{}'});
+  if (!claim) return 0;
+  const model = 'gemini-3.1-flash-lite';
+  let inputTokens: number|null = null, outputTokens: number|null = null;
+  const finish = (state:string, proposal:unknown=null) => rest<string|null>('/rpc/finish_knowledge_synthesis_151',{
+    method:'POST',body:JSON.stringify({p_run:claim.run_id,p_state:state,p_model:model,p_input:inputTokens,p_output:outputTokens,p_proposal:proposal})
+  });
+  try {
+    const prompt=territoryPrompt(claim.input);
+    const [setting]=await rest<Row[]>(`/user_settings?user_id=eq.${claim.user_id}&select=gemini_api_key`);
+    const key=setting?.gemini_api_key;
+    if (!prompt || typeof key !== 'string' || !key.trim()) { await finish('failed'); return 0; }
+    const body=JSON.stringify({systemInstruction:{parts:[{text:prompt.sys}]},contents:[{role:'user',parts:[{text:prompt.usr}]}],
+      generationConfig:{temperature:0.2,maxOutputTokens:TERRITORY_MAX_OUTPUT,responseMimeType:'application/json'}});
+    if(new TextEncoder().encode(body).length>65000){ await finish('failed'); return 0; }
+    const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
+      method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body,signal:AbortSignal.timeout(45000)
+    });
+    if(!response.ok)throw Error('Síntese HTTP '+response.status);
+    const json=await response.json();
+    inputTokens=json.usageMetadata?.promptTokenCount??null;
+    outputTokens=json.usageMetadata?.candidatesTokenCount??null;
+    await logUsage({userId:claim.user_id,provider:'gemini',product:'text',model,tokens_input:inputTokens??undefined,tokens_output:outputTokens??undefined,metadata:{fn:'library-scan',action:'conceptual_synthesis',run_id:claim.run_id}});
+    const text=json.candidates?.[0]?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('')??'';
+    const proposal=parseTerritory(parseJsonLoose<unknown>(text),claim.input);
+    return (await finish(proposal?'proposed':'empty',proposal)) ? 1 : 0;
+  } catch(e) {
+    console.warn('[library-scan] síntese',safeError(e));
+    await finish('failed').catch(()=>undefined);
+    return 0;
+  }
+}
+
 async function tick(): Promise<Result> {
   try { await rest<number>('/rpc/refresh_knowledge_cycle', { method: 'POST', body: '{}' }); }
   catch (err) { console.warn('[library-scan] revisão', safeError(err)); }
   const total: Result = { processed: 0, found: 0, linked: 0, proposed: 0 };
+  try { total.proposed = await synthesisTick(); } catch (e) { console.warn('[library-scan] reserva de síntese',safeError(e)); }
   const docs = await rest<Doc[]>(`/knowledge_documents?archived=eq.false&chunk_count=gt.0&user_id=not.is.null&brand_id=not.is.null&select=${DOC_COLS}&order=created_at.asc&limit=1000`);
   const runs = await rest<Row[]>(`/knowledge_analysis_runs?select=document_id,user_id,status,next_chunk,started_at,finished_at&limit=5000`);
   const runOf = new Map(runs.map((r) => [`${r.document_id}:${r.user_id}`, r]));
