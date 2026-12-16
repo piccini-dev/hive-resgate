@@ -1,0 +1,20 @@
+import { test, expect } from '@playwright/test';
+import { territoryPrompt, parseTerritory, type TerritoryInput } from '../supabase/functions/_shared/territory';
+const input: TerritoryInput = {
+ profile:'Liderança', identity:'Organizações como sistemas vivos',
+ bases:[{id:'b1',title:'Comunicação nas equipes',thesis:'A comunicação organiza relações.'}],
+ sources:Array.from({length:6},(_,i)=>({id:'d'+i,document_id:'doc'+Math.floor(i/2),title:'Descoberta '+i,summary:'Referência de teste '+i,kind:['conceito','caso','pratica'][i%3]}))
+};
+const good={territory:{title:'A transição do pensamento mecânico ao sistêmico',thesis:'A organização pode ser compreendida como uma rede de relações interdependentes, na qual o desempenho emerge das interações e não apenas da eficiência das partes. Esta perspectiva articula a superação dos silos, a aprendizagem coletiva e o equilíbrio entre autonomia e alinhamento, propondo uma mudança na maneira de decidir e interpretar resultados.',distinction:'O território trata da arquitetura de relações e de decisões, enquanto a base existente trata da comunicação entre membros da equipe.',ids:input.sources.map(s=>s.id),subthemes:[{title:'Interdependência e silos',ids:['d0','d1']},{title:'Aprendizagem coletiva',ids:['d2','d3']},{title:'Autonomia e alinhamento',ids:['d4','d5']}],applications:['Analisar decisões em estruturas fragmentadas','Examinar os efeitos da aprendizagem coletiva','Explorar o equilíbrio entre autonomia e alinhamento']}};
+test('síntese com evidência e desdobramentos',()=>{expect(territoryPrompt(input)).not.toBeNull();expect(parseTerritory(good,input)?.ids).toHaveLength(6)});
+test('abstenção, tema isolado, duplicação e origem inventada',()=>{
+ expect(parseTerritory({territory:null},input)).toBeNull();
+ expect(parseTerritory({territory:{...good.territory,title:input.sources[0].title}},input)).toBeNull();
+ expect(parseTerritory({territory:{...good.territory,title:input.bases[0].title}},input)).toBeNull();
+ expect(parseTerritory({territory:{...good.territory,ids:['inventado',...good.territory.ids.slice(1)]}},input)).toBeNull();
+ expect(parseTerritory({territory:{...good.territory,subthemes:good.territory.subthemes.slice(0,1)}},input)).toBeNull();
+});
+test('não sintetizar sem diversidade de fontes ou sem comparação integral',()=>{
+ expect(territoryPrompt({...input,sources:input.sources.slice(0,3)})).toBeNull();
+ expect(territoryPrompt({...input,bases:Array.from({length:25},(_,i)=>({...input.bases[0],id:String(i)}))})).toBeNull();
+});
