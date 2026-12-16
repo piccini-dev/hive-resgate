@@ -4,3 +4,8 @@ do $$ begin
  if exists(select from public.knowledge_cycles where synthesis_enabled) then raise exception 'Síntese não deve iniciar habilitada'; end if;
  if public.claim_knowledge_synthesis_151() is not null then raise exception 'Reserva executada sem habilitação'; end if;
 end $$;
+
+do $$ begin
+ if has_function_privilege('anon','public.finish_knowledge_synthesis_151(uuid,text,text,integer,integer,jsonb)','execute') or has_function_privilege('authenticated','public.finish_knowledge_synthesis_151(uuid,text,text,integer,integer,jsonb)','execute') then raise exception 'Conclusão exposta'; end if;
+ if public.finish_knowledge_synthesis_151('00000000-0000-0000-0000-000000000000','empty',null,null,null,null) is not null then raise exception 'Reserva inexistente concluída'; end if;
+end $$;
