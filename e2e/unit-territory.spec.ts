@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { territoryPrompt, parseTerritory, parseSemanticLinks, type TerritoryInput } from '../supabase/functions/_shared/territory';
+import { territoryPrompt, parseTerritory, parseSemanticLinks, classifyOpportunity, processOpportunity, type TerritoryInput } from '../supabase/functions/_shared/territory';
 const input: TerritoryInput = {
  profile:'Liderança', identity:'Organizações como sistemas vivos',
  bases:[{id:'b1',title:'Comunicação nas equipes',thesis:'A comunicação organiza relações.'}],
@@ -14,9 +14,9 @@ test('abstenção, tema isolado, duplicação e origem inventada',()=>{
  expect(parseTerritory({territory:{...good.territory,ids:['inventado',...good.territory.ids.slice(1)]}},input)).toBeNull();
  expect(parseTerritory({territory:{...good.territory,subthemes:good.territory.subthemes.slice(0,1)}},input)).toBeNull();
 });
-test('não sintetizar sem diversidade de fontes ou sem comparação integral',()=>{
+test('não sintetizar sem diversidade e não bloquear por volume de bases',()=>{
  expect(territoryPrompt({...input,sources:input.sources.slice(0,3)})).toBeNull();
- expect(territoryPrompt({...input,bases:Array.from({length:25},(_,i)=>({...input.bases[0],id:String(i)}))})).toBeNull();
+ expect(territoryPrompt({...input,bases:Array.from({length:25},(_,i)=>({...input.bases[0],id:String(i)}))})).not.toBeNull();
 });
 
 test('vínculos semânticos: destino conhecido, abstenção e exclusividade',()=>{
@@ -34,4 +34,14 @@ test('marca com dois perfis: compara bases dos dois e não atribui território a
  const sent=JSON.parse(prompt!.usr); expect(sent.profiles).toHaveLength(2); expect(sent.bases.map((b:{profile_id:string})=>b.profile_id)).toEqual(['p1','p2']);
  expect(parseTerritory(good,multi)).not.toHaveProperty('profile_id');
  expect(territoryPrompt({...multi,bases:[{...multi.bases[0],profile_id:'outra-marca'}]})).toBeNull();
+});
+
+test('fila vazia não invoca modelo, distingue abstenção, espera e rejeição',async()=>{
+ let calls=0;
+ expect(await processOpportunity(null,async()=>++calls)).toBe(0);
+ expect(calls).toBe(0);
+ for(const outcome of ['none','waiting']) expect(classifyOpportunity({territory:null,outcome},input).state).toBe(outcome);
+ for(const data of [null,{},good,{territory:{...good.territory,target:'fora'}}])expect(classifyOpportunity(data,input).state).toBe('rejected');
+ expect(classifyOpportunity({territory:{...good.territory,target:null,conflict:false}},input).state).toBe('proposed');
+ expect(classifyOpportunity({territory:{...good.territory,target:'b1'}},input).proposal?.conflict).toBe(true);
 });

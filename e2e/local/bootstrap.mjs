@@ -188,6 +188,18 @@ async function main() {
     await db.query("INSERT INTO user_settings(user_id,gemini_api_key) VALUES($1,'local-fake-key-no-ai') ON CONFLICT(user_id) DO UPDATE SET gemini_api_key=excluded.gemini_api_key",[userId]);
     await seedCatalogs(db,userId,backend);
     await db.query(await readFile(path.join(ROOT,'e2e/local/synthesis-retry.sql'),'utf8'));
+    for (const folder of ['migrations','rollback','migrations']) {
+      await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261216000010_opportunities.sql'),'utf8'));
+    }
+    const contender=new pg.Client({connectionString:database.href});
+    await contender.connect();
+    try {
+      await db.query('begin; select pg_advisory_xact_lock(161,161)');
+      await contender.query("set statement_timeout='3s'");
+      const result=await contender.query('select public.claim_concept_161() as claim, pg_try_advisory_xact_lock(161,161) as acquired');
+      if(result.rows[0].claim!==null || result.rows[0].acquired) throw Error('Reserva concorrente inválida');
+    } finally { await db.query('rollback'); await contender.end(); }
+    await db.query(await readFile(path.join(ROOT,'e2e/local/opportunities.sql'),'utf8'));
     await db.query("NOTIFY pgrst,'reload schema'");
     for(const id of ['media','design','packages']){
       const bucket={id,name:id,public:true,...(id==='media'?{file_size_limit:209715200,allowed_mime_types:['image/*','video/*','application/pdf','application/zip']}:{})};
