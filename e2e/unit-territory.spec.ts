@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { territoryPrompt, parseTerritory, type TerritoryInput } from '../supabase/functions/_shared/territory';
+import { territoryPrompt, parseTerritory, parseSemanticLinks, type TerritoryInput } from '../supabase/functions/_shared/territory';
 const input: TerritoryInput = {
  profile:'Liderança', identity:'Organizações como sistemas vivos',
  bases:[{id:'b1',title:'Comunicação nas equipes',thesis:'A comunicação organiza relações.'}],
@@ -17,4 +17,12 @@ test('abstenção, tema isolado, duplicação e origem inventada',()=>{
 test('não sintetizar sem diversidade de fontes ou sem comparação integral',()=>{
  expect(territoryPrompt({...input,sources:input.sources.slice(0,3)})).toBeNull();
  expect(territoryPrompt({...input,bases:Array.from({length:25},(_,i)=>({...input.bases[0],id:String(i)}))})).toBeNull();
+});
+
+test('vínculos semânticos: destino conhecido, abstenção e exclusividade',()=>{
+ const link={id:'d0',target:'b1',reason:'A referência explica como as relações entre membros sustentam a comunicação coletiva.'};
+ expect(parseSemanticLinks({links:[link]},input,null)).toEqual([link]);
+ expect(parseSemanticLinks({links:[link,{...link,target:'b1'}]},input,null)).toEqual([]);
+ expect(parseSemanticLinks({links:[{...link,target:'inventado'}]},input,null)).toEqual([]);
+ expect(parseSemanticLinks({links:[link]},input,parseTerritory(good,input))).toEqual([]);
 });
