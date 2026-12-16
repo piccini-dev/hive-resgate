@@ -6,6 +6,11 @@ do $$ begin
 end $$;
 
 do $$ begin
- if has_function_privilege('anon','public.finish_knowledge_synthesis_151(uuid,text,text,integer,integer,jsonb)','execute') or has_function_privilege('authenticated','public.finish_knowledge_synthesis_151(uuid,text,text,integer,integer,jsonb)','execute') then raise exception 'Conclusão exposta'; end if;
+ if has_function_privilege('anon','public.finish_knowledge_synthesis_151(uuid,text,text,integer,integer,jsonb,jsonb)','execute') or has_function_privilege('authenticated','public.finish_knowledge_synthesis_151(uuid,text,text,integer,integer,jsonb,jsonb)','execute') then raise exception 'Conclusão exposta'; end if;
  if public.finish_knowledge_synthesis_151('00000000-0000-0000-0000-000000000000','empty',null,null,null,null) is not null then raise exception 'Reserva inexistente concluída'; end if;
+end $$;
+
+do $$ begin
+ if has_function_privilege('authenticated','public.apply_semantic_links_151(uuid,jsonb,uuid[])','execute') then raise exception 'Vínculo exposto'; end if;
+ if public.apply_semantic_links_151('00000000-0000-0000-0000-000000000000','[]','{}')<>0 then raise exception 'Vínculo sem reserva'; end if;
 end $$;
