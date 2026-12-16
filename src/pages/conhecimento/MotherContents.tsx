@@ -1,5 +1,5 @@
 import { KnowledgeCycle } from "./KnowledgeCycle";
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Loader2, Plus, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -37,14 +37,33 @@ export function MotherContents() {
   const [stock, setStock] = useState<Stock | null>(null), [stockFailed, setStockFailed] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   // O material é complementar: se falhar, o acervo continua utilizável.
+  const revision=useRef(0);
+  const [names,setNames]=useState<Record<string,string>>({});
+  const [shares,setShares]=useState<{content_id:string;profile_id:string}[]>([]);
   async function load() {
-    setFailed(false); setStockFailed(false);
-    await Promise.all([
-      baseApi.catalog().then(setEntries, () => setFailed(true)),
-      Promise.all([discoveryApi.list(), discoveryApi.availability()]).then(([discoveries, availability]) => setStock({ discoveries, availability }), () => setStockFailed(true)),
-    ]);
+    const request=++revision.current;
+    setFailed(false);setStockFailed(false);
+    const [catalog,inventory]=await Promise.allSettled([baseApi.catalog(),Promise.all([discoveryApi.list(),discoveryApi.availability()])]);
+    if(request!==revision.current)return;
+    if(catalog.status==='rejected'){setFailed(true);return}
+    if(inventory.status==='rejected'){setEntries(catalog.value);setStock(null);setStockFailed(true);return}
+    const [discoveries,availability]=inventory.value;
+    // Se o catálogo mudou durante a paginação, confirme os vínculos antes de exibir um zero.
+    const missing=catalog.value.filter(({content:c})=>isProposal(c)&&!discoveries.some(d=>d.content_id===c.id));
+    try {
+      const extra=await Promise.all(missing.map(e=>discoveryApi.list({content_id:e.content.id})));
+      if(request!==revision.current)return;
+      const combined=new Map(discoveries.map(d=>[d.id,d]));
+      for(const d of extra.flat()) combined.set(d.id,d);
+      setStock({discoveries:[...combined.values()],availability});
+    } catch {
+      if(request!==revision.current)return;
+      setStock(null);setStockFailed(true);
+    }
+    setEntries(catalog.value);
+    void db.select<{content_id:string;profile_id:string}>('mother_shares',{select:'content_id,profile_id'}).then(rows=>{if(request===revision.current)setShares(rows)}).catch(()=>{});
   }
-  useEffect(() => { void load(); void identityApi.profiles().then(ps => setProfile(current => current ?? ps.find(p => p.is_default)?.id ?? ps[0]?.id ?? null)).catch(() => {}); }, []);
+  useEffect(() => { void load(); void identityApi.profiles().then(ps => {setNames(Object.fromEntries(ps.map(p=>[p.id,p.name])));setProfile(current => current ?? ps.find(p => p.is_default)?.id ?? ps[0]?.id ?? null)}).catch(() => {}); }, []);
   async function act(fn: () => Promise<void>) { if (busy) return; setBusy(true); try { await fn(); } catch(e) { toast.error((e as Error).message); } finally { setBusy(false); } }
   async function open(content: Content) {
     const [versions, usages, container, campaigns] = await Promise.all([
@@ -104,12 +123,6 @@ export function MotherContents() {
     toast.success('Proposta descartada. O material voltou a ficar solto.');
     await load();
   }
-  async function propose() {
-    const r = await discoveryApi.proposeMothers();
-    if (r.proposed) toast.success(r.proposed === 1 ? 'A Hive propôs 1 conteúdo mãe.' : `A Hive propôs ${r.proposed} conteúdos mãe.`);
-    else toast.info('Ainda não há material solto parecido o bastante para propor um conteúdo mãe.');
-    await load();
-  }
   function stockLabel(contentId: string): string {
     const s = motherStock(contentId, stock!.discoveries, stock!.availability);
     if (s.estado === 'vivo') return s.livres === 1 ? '1 material ainda não usado' : `${s.livres} materiais ainda não usados`;
@@ -141,8 +154,8 @@ export function MotherContents() {
   const material = current && stock ? [...freeDiscoveries(current.id, stock.discoveries, stock.availability),
     ...stock.discoveries.filter(d => d.content_id === current.id && d.status !== 'dismissed' && state.get(d.id) !== 'livre')] : [];
   return <div className="mx-auto max-w-5xl space-y-6 p-4 lg:p-8" data-testid="mother-contents">
-    <header><p className="text-xs uppercase text-muted-foreground">Voz da Hive · Acervo</p><h1 className="mt-1 font-display text-2xl font-bold">Conteúdos mãe</h1>
-      <p className="mt-2 text-sm text-muted-foreground">Desenvolva e valide pensamentos amplos. Campanhas utilizam essas bases para propor recortes; produzir e aprovar posts são etapas posteriores.</p></header>
+    <header><p className="text-xs uppercase text-muted-foreground">Conhecimento · Acervo</p><h1 className="mt-1 font-display text-2xl font-bold">Conteúdos mãe</h1>
+      <p className="mt-2 text-sm text-muted-foreground">A Hive revisa sua Biblioteca e identifica ideias que podem sustentar diferentes campanhas.</p></header>
     <nav className="flex flex-wrap gap-3 text-sm"><Link to="/conhecimento" className="underline">Materiais de conhecimento</Link><Link to="/campanhas" className="underline">Campanhas</Link>
       <Button size="sm" disabled={busy} onClick={() => { setCurrent(null); setCreating(true); setParams({}); }}><Plus className="h-4 w-4"/>Novo conteúdo mãe</Button></nav>
     {busy && <p role="status" className="flex gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin"/>Preparando o conteúdo…</p>}
@@ -162,7 +175,7 @@ export function MotherContents() {
       <Button variant="ghost" disabled={busy} onClick={() => { setCurrent(null); setParams({}); }}>Voltar ao acervo</Button>
       <h2 className="font-display text-xl font-semibold">{current.title}</h2>
       {stock && entries && current.status==="validated" && <KnowledgeCycle key={current.id} current={current} stock={stock} entries={entries} reload={load}/>}
-      <p className="text-xs text-muted-foreground">{current.status === 'validated' ? 'Validado' : isProposal(current) ? 'Proposto pela Hive · aguardando validação' : 'Rascunho · aguardando validação'}</p>
+      <p className="text-xs text-muted-foreground">{names[current.profile_id??'']} · {current.status === 'validated' ? 'Validado' : isProposal(current) ? 'Proposto pela Hive · aguardando validação' : 'Rascunho · aguardando validação'}</p>
       {body ? <><div className="space-y-1 text-sm"><label htmlFor="mother-summary">Síntese</label><Textarea id="mother-summary" value={body.frase ?? ''} disabled={busy} onChange={e => setBody({ ...body, frase: e.target.value })}/></div>
         <div className="space-y-1 text-sm"><label htmlFor="mother-development">Desenvolvimento</label><Textarea id="mother-development" rows={16} value={body.texto ?? ''} disabled={busy} onChange={e => setBody({ ...body, texto: e.target.value })}/></div>
         <Button disabled={busy || !body.texto?.trim()} onClick={() => void act(() => save(body))}>Salvar rascunho</Button><Button variant="ghost" disabled={busy} onClick={() => setBody(null)}>Cancelar edição</Button></> : <>
@@ -182,10 +195,10 @@ export function MotherContents() {
         <h3 id="mother-material" className="text-sm font-semibold">Material desta base{stock && ` · ${stockLabel(current.id)}`}</h3>
         {stockFailed ? <LoadError compact what="o material desta base" onRetry={() => void load()} />
           : !stock ? <Loader2 className="h-4 w-4 animate-spin" aria-label="Carregando o material" />
-          : material.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum trecho da Biblioteca foi ligado a esta base ainda. A varredura liga o material parecido sozinha.</p>
+          : material.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum trecho da Biblioteca foi ligado a esta base ainda. Os vínculos seguem o modo de autonomia da marca.</p>
           : <ul className="space-y-2">{material.map(d => <li key={d.id} className="rounded-lg border p-3 text-sm">
             <p className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{d.title}</span><span className={`rounded-full px-2 py-0.5 text-xs ${state.get(d.id) === 'livre' ? 'bg-accent/15 text-foreground' : 'bg-secondary text-secondary-foreground'}`}>{STATE_LABEL[state.get(d.id) ?? 'usada']}</span></p>
-            {d.excerpt && <p className="mt-1 line-clamp-2 text-xs italic text-muted-foreground">“{d.excerpt}”</p>}</li>)}</ul>}
+            <p className="text-xs text-muted-foreground">{d.sources?.[0]?.title}</p>{d.excerpt && <p className="mt-1 line-clamp-2 text-xs italic text-muted-foreground">“{d.excerpt}”</p>}</li>)}</ul>}
         <Link to="/biblioteca/descobertas" className="inline-block text-xs underline">Ver todas as descobertas</Link>
       </section>
       <details className="border-t pt-3"><summary className="cursor-pointer text-sm">Histórico e utilizações</summary><p className="mt-2 text-sm">{history.filter(v => v.status === 'validated').length} versões validadas · {new Set(uses.map(u => u.campaign_id)).size} campanhas.</p>
@@ -195,8 +208,8 @@ export function MotherContents() {
     {stock && entries && <KnowledgeCycle stock={stock} entries={entries} reload={load}/>}
     {entries && <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="hive-proposals" data-testid="mother-proposals">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="hive-proposals" className="font-semibold">Propostos pela Hive ({proposals.length})</h2>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(propose)}><Sparkles className="h-4 w-4"/>Pedir propostas</Button></div>
-      <p className="text-xs text-muted-foreground">A Hive junta material solto da Biblioteca que fala do mesmo assunto e escreve um conteúdo mãe. Nada entra no acervo sem a sua validação.</p>
+      </div>
+      {!!proposals.length&&<p className="text-xs text-muted-foreground">Rascunhos salvos para sua validação. Confira o perfil e as fontes antes de aprovar.</p>}
       {proposals.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma proposta esperando por você.</p> : <>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="accent" disabled={busy || picked.length === 0} onClick={() => void act(() => validateProposals(picked))}>Validar selecionadas ({picked.length})</Button>
@@ -207,14 +220,18 @@ export function MotherContents() {
             onChange={e => setPicked(p => e.target.checked ? [...p, content.id] : p.filter(id => id !== content.id))}/>
           <label htmlFor={`pick-${content.id}`} className="min-w-0 flex-1 cursor-pointer space-y-1"><span className="block font-medium">{content.title}</span>
             <span className="line-clamp-2 block text-sm text-muted-foreground">{content.body.frase}</span>
+            <span className="block text-xs">{names[content.profile_id??'']}</span>
             {stock && <span className="block text-xs text-muted-foreground">{stock.discoveries.filter(d => d.content_id === content.id && d.status !== 'dismissed').length} trechos da Biblioteca</span>}</label>
           <div className="flex gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => open(content))}>Abrir e editar</Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act(() => discard(content))}>Descartar</Button></div>
         </li>)}</ul></>}
     </section>}
     {stockFailed && <LoadError compact what="o material dos conteúdos mãe" onRetry={() => void load()} />}
+    <h2 className="font-semibold">Meus conteúdos mãe</h2>
     <div className="grid gap-3 md:grid-cols-2">{regular === null ? <Loader2 className="h-5 w-5 animate-spin" aria-label="Carregando o acervo"/> : regular.length === 0 ? <p className="text-sm text-muted-foreground">Seu acervo está pronto para receber o primeiro conteúdo mãe.</p> : regular.map(({content,version}) => <button key={content.id} disabled={busy} className="space-y-2 rounded-xl border bg-card p-4 text-left hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="mother-card" onClick={() => void act(() => open(content))}>
       <p className="font-semibold">{content.title}</p><p className="text-xs text-muted-foreground">{version ? `Validado · versão ${version.ordinal}` : 'Em elaboração'}</p><p className="line-clamp-3 text-sm text-muted-foreground">{version?.body.frase ?? content.body.frase}</p>
+      <p className="text-xs text-muted-foreground">{[content.profile_id,...shares.filter(s=>s.content_id===content.id).map(s=>s.profile_id)].map(id=>names[id??'']).filter(Boolean).join(' · ')}</p>
+      {stock&&<p className="text-xs">{new Set(stock.discoveries.filter(d=>d.content_id===content.id&&d.status==='active'&&d.document_id).map(d=>d.document_id)).size} fontes · {motherStock(content.id,stock.discoveries,stock.availability).usadas} referências usadas</p>}
       {stock && <p className={`text-xs font-medium ${motherStock(content.id, stock.discoveries, stock.availability).estado === 'vivo' ? 'text-accent' : 'text-muted-foreground'}`} data-testid="mother-stock">{stockLabel(content.id)}</p>}</button>)}</div></>}
   </div>;
 }

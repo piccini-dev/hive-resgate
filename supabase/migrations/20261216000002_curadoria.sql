@@ -1,6 +1,7 @@
 -- #149. Sem IA adicional. A revisão agenda decisões explicáveis por marca.
 begin;
 alter table public.knowledge_cycles add column if not exists autonomy text not null default 'balanced' check(autonomy in ('assisted','balanced','auto'));
+alter table public.knowledge_cycles add column if not exists assessed_at timestamptz;
 alter table public.knowledge_cycles add column if not exists last_review timestamptz;
 create table if not exists public.knowledge_decisions(
  id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users on delete cascade,
@@ -255,7 +256,7 @@ begin
 
   -- Recalcular uma marca por vez. A fila de propostas não reserva material antes da escolha.
   select * into scope from public.knowledge_cycles c
-    where (checked_at is null or checked_at<now()-interval '1 day')
+    where (assessed_at is null or checked_at is null or checked_at<now()-interval '1 day')
     and exists(select from public.brands br join public.workspace_members m on m.workspace_id=br.workspace_id
       where br.id=c.brand_id and m.user_id=c.user_id and br.status='active' and m.role<>'viewer')
     order by checked_at nulls first,user_id,brand_id limit 1 for update;
@@ -284,7 +285,7 @@ begin
     ), top_groups as (
       select * from visible order by docs desc,cardinality(ids) desc,a,b limit 60
     )
-    update public.knowledge_cycles set checked_at=now(),topics=coalesce((select jsonb_agg(to_jsonb(g) order by docs desc,a,b) from top_groups g),'[]')
+    update public.knowledge_cycles set checked_at=now(),assessed_at=now(),topics=coalesce((select jsonb_agg(to_jsonb(g) order by docs desc,a,b) from top_groups g),'[]')
     where user_id=scope.user_id and brand_id=scope.brand_id;
     for proposal in select jsonb_array_elements(topics) from public.knowledge_cycles
       where user_id=scope.user_id and brand_id=scope.brand_id loop

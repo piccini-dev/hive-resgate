@@ -1,3 +1,4 @@
+import { LibraryProgress } from './Curation';
 // Pagina de Base de Conhecimento (RAG).
 // Upload de TXT/MD/PDF/DOCX → extrai texto local → manda pra ingest-document.
 
@@ -130,9 +131,10 @@ export function KnowledgeBase() {
           <h1 className="font-display text-3xl font-bold">Base de Conhecimento</h1>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Documentos ingeridos viram o motor da IA. Toda geracao busca aqui antes de escrever.
+          A Hive lê os materiais desta marca e busca relações entre as fontes.
         </p>
       </header>
+      <LibraryProgress documents={docs.map(d=>d.id)}/>
 
       <Card>
         <CardHeader>

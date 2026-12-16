@@ -35,7 +35,4 @@ export const discoveryApi = {
   async scanNow(documentId: string): Promise<ScanResult> {
     return edge.libraryScan({ action: 'scan', document_id: documentId });
   },
-  async proposeMothers(): Promise<ScanResult> {
-    return edge.libraryScan({ action: 'propose_mothers' });
-  },
 };

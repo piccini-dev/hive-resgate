@@ -379,7 +379,7 @@ export const edge = {
     return postEdge('sequence-script', input);
   },
   // Estoque vivo (docs/plano/CONTRATO-ESTOQUE.md §3): varre o próximo lote de um documento ou propõe conteúdos-mãe com as soltas.
-  async libraryScan(input: { action: 'scan'; document_id: string } | { action: 'propose_mothers' }): Promise<ScanResult> {
+  async libraryScan(input: { action: 'scan'; document_id: string }): Promise<ScanResult> {
     return postEdge('library-scan', input);
   },
   // Minha identidade (Fase 3): próxima pergunta da conversa guiada / proposta de um bloco.
