@@ -100,5 +100,22 @@ await tick();assert.equal(await one('select count(*)::int from knowledge_decisio
 await db.exec("update workspace_members set role='viewer'");
 await assert.rejects(mode('auto'));
 await db.exec(await source('rollback'));await db.exec(upgrade);
+
+ // #151: o avaliador legado não pode transformar um grupo extrativo em nova mãe.
+ const guard=dir=>readFile(new URL('../../supabase/'+dir+'/20261216000003_conceptual_guard.sql',import.meta.url),'utf8');
+ await db.exec("update workspace_members set role='owner'; delete from knowledge_decisions; update knowledge_discoveries set content_id=null,excerpt=null; update knowledge_reviews set blocked=false; update knowledge_documents set title='Livro '||id; update contents set status='discarded';");
+ await db.exec(`update communication_profiles set name='Cultura e liderança',primary_audience_id='${brand}' where id='${profile}'`);
+ await db.exec(await guard('migrations'));await db.exec(await guard('migrations'));
+ await mode('assisted');await tick();
+ assert.equal(await one("select count(*)::int from knowledge_decisions where state='pending'"),0);
+ await db.exec("update contents set status='validated',title='Outras relações',body='{\"texto\":\"cultura e liderança\"}';update knowledge_cycles set checked_at=null;");
+ await tick();assert.equal(await one("select count(*)::int from knowledge_decisions where state='pending'"),0);
+ await db.exec("update contents set title='Liderança e cultura';update knowledge_cycles set checked_at=null;");
+ await tick();assert.equal(await one("select count(*)::int from knowledge_decisions where state='pending' and kind='enrich'"),1);
+ await mode('balanced');await tick();
+ assert.equal(await one("select count(*)::int from knowledge_discoveries where content_id is not null"),3);
+ await db.exec(await guard('rollback'));
+ console.log('OK · #151 guarda extrativa, dúvida silenciosa, enriquecimento forte e rollback');
+
 console.log('OK · modos, calibração, fontes, criação, enriquecimento, isolamento, desfazer, rollback');
 await db.close();
