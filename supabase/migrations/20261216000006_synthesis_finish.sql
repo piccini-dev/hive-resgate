@@ -9,6 +9,10 @@ begin
  if not found or r.state<>'claimed' then return null; end if;
  if p_state not in ('empty','failed','proposed') or p_state is null then raise exception 'Estado inválido'; end if;
  if p_state='proposed' then
+   if jsonb_typeof(p_proposal) is distinct from 'object' or jsonb_typeof(p_proposal->'ids') is distinct from 'array' or jsonb_typeof(p_proposal->'subthemes') is distinct from 'array' or jsonb_typeof(p_proposal->'applications') is distinct from 'array' then
+     update public.knowledge_synthesis_runs set state='stale',finished_at=now(),model=p_model,input_tokens=p_input,output_tokens=p_output where id=r.id;
+     return null;
+   end if;
    t:=trim(p_proposal->>'title'); s:=trim(p_proposal->>'thesis');
    if jsonb_typeof(p_proposal->'ids')='array' then
      select array_agg(x::uuid order by x::uuid) into ids from jsonb_array_elements_text(p_proposal->'ids') x;
