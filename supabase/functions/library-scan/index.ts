@@ -128,6 +128,7 @@ async function synthesisTick(): Promise<number> {
     outputTokens=json.usageMetadata?.candidatesTokenCount??null;
     await logUsage({userId:claim.user_id,provider:'gemini',product:'text',model,tokens_input:inputTokens??undefined,tokens_output:outputTokens??undefined,metadata:{fn:'library-scan',action:'conceptual_synthesis',run_id:claim.run_id}});
     const text=json.candidates?.[0]?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('')??'';
+    if(json.candidates?.[0]?.finishReason==='MAX_TOKENS') throw Error('Síntese truncada: MAX_TOKENS');
     const decoded=parseJsonLoose<unknown>(text);
     const proposal=parseTerritory(decoded,claim.input);
     const links=parseSemanticLinks(decoded,claim.input,proposal);
