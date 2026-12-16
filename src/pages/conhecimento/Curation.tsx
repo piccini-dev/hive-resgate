@@ -291,6 +291,7 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
         ? 'Revisar possível sobreposição'
         : 'Enriquecer referências';
   const conceptual = d.evidence.origin === 'conceptual_151';
+  const semantic = d.evidence.origin === 'semantic_151';
   const requiresChoice = d.kind === 'review' || (!target && !profile);
   async function decide(action: string) {
     B(true);
@@ -331,7 +332,7 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
           <ul className="list-disc pl-5">{d.evidence.subthemes?.map(s => <li key={s.title}>{s.title}</li>)}</ul>
           <details><summary>Possibilidades editoriais</summary><ul className="list-disc pl-5">{d.evidence.applications?.map(a => <li key={a}>{a}</li>)}</ul></details>
         </div>
-      ) : <div className="flex gap-3 items-center">
+      ) : !semantic && <div className="flex gap-3 items-center">
         <progress
           className={'w-32 ' + (d.score >= 90 ? 'accent-emerald-500' : 'accent-amber-500')}
           aria-label="Aderência"
@@ -342,10 +343,10 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
           {d.score}/100 · {d.score >= 90 ? 'Excelente aderência' : 'Boa aderência'}
         </strong>
       </div>}
-      {pending && <p>{d.evidence.reason}</p>}
+      {(pending || semantic) && <p>{d.evidence.reason}</p>}
       <details>
-        <summary className="cursor-pointer underline">{conceptual ? 'Ver' : 'Entender a nota e ver'} {d.ids.length} referências</summary>
-        {!conceptual && <p className="my-2 text-xs">
+        <summary className="cursor-pointer underline">{conceptual || semantic ? 'Ver' : 'Entender a nota e ver'} {d.ids.length} referências</summary>
+        {!conceptual && !semantic && <p className="my-2 text-xs">
           A nota mede sinais no texto, no perfil e nas fontes. A origem é estimada pelo título do documento. A nota
           não representa uma probabilidade.
         </p>}
