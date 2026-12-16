@@ -11,7 +11,8 @@ import type { Content } from '@/types';
 import type { KnowledgeDiscovery, DiscoveryAvailability } from '@/types/discovery';
 
 type Topic = { a: string; b: string; signature: string; ids: string[] };
-type Cycle = { autonomy: string; topics: Topic[]; checked_at: string | null };
+const states161: Record<string,string> = {waiting:'Aguardando mais evidências',none:'Nenhuma nova oportunidade',rejected:'Proposta fora dos critérios técnicos',failed:'Falha na análise',ready:'Oportunidade na fila',budget:'Aguardando orçamento',indexing:'Organizando evidências',pending:'Há uma proposta para revisar',automatic:'Incorporação automática concluída'};
+type Cycle = { opportunity_state:string; synthesis_enabled:boolean; daily_calls_161:number; daily_tokens_161:number; autonomy: string; topics: Topic[]; checked_at: string | null };
 type Props = {
   stock: { discoveries: KnowledgeDiscovery[]; availability: DiscoveryAvailability[] };
   entries: { content: Content; version: unknown }[];
@@ -43,7 +44,7 @@ export function KnowledgeCycle({ stock, entries, current, reload }: Props) {
       const [summary, shares, reviews] = await Promise.all([
         current
           ? null
-          : db.selectOne<Cycle>('knowledge_cycles', { brand_id, select: 'topics,checked_at,autonomy' }),
+          : db.selectOne<Cycle>('knowledge_cycles', { brand_id, select: 'topics,checked_at,autonomy,opportunity_state,synthesis_enabled,daily_calls_161,daily_tokens_161' }),
         current
           ? db.select<{ profile_id: string }>('mother_shares', { brand_id, content_id: 'eq.' + current.id })
           : [],
@@ -76,7 +77,7 @@ export function KnowledgeCycle({ stock, entries, current, reload }: Props) {
     );
   const brand = profiles[0]?.brand_id;
   if (!brand) return null;
-  const valid = entries.filter((e) => e.version && profiles.some((p) => p.id === e.content.profile_id));
+  const valid = entries.filter((e) => e.version && (e.content.metadata?.origin === 'concept_161' ? e.content.metadata.brand_id === brand : profiles.some((p) => p.id === e.content.profile_id)));
   const active = stock.discoveries.filter((d) => d.brand_id === brand && d.status === 'active');
   const free = new Set(stock.availability.filter((a) => a.state === 'livre').map((a) => a.discovery_id));
   async function save(action: string, args: object) {
@@ -101,6 +102,7 @@ export function KnowledgeCycle({ stock, entries, current, reload }: Props) {
     }
   }
   if (current) {
+    if (current.metadata?.origin === 'concept_161') return <p>Acervo da marca · disponível para os perfis ativos da marca.</p>;
     if (!profiles.some((p) => p.id === current.profile_id)) return null;
     const links = active.filter((d) => d.content_id === current.id && automatic.includes(d.id) && free.has(d.id));
     return (
@@ -162,6 +164,7 @@ export function KnowledgeCycle({ stock, entries, current, reload }: Props) {
             : 'Próxima revisão automática pendente'}
         </span>
       </div>
+      {cycle && <p>{states161[cycle.opportunity_state]}{(!cycle.synthesis_enabled || !cycle.daily_calls_161 || cycle.daily_tokens_161 < 70000) && ' · Análise por IA pausada'}</p>}
       <p>
         <strong>{valid.length}</strong> conteúdos mãe validados ·{' '}
         <strong>{linked.filter((d) => free.has(d.id)).length}</strong> referências livres para produção.

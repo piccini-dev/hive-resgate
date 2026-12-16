@@ -1,0 +1,8 @@
+# Auditoria de inteligência conceitual · base 041b112
+
+- library-scan chamava refresh_knowledge_cycle (curadoria de pares de tags) e claim_knowledge_synthesis_151 (janela semanal). #159 trata uma falha autorizada, mas o claim bloqueia toda a marca por uma pendência, mais de oito perfis ou 24 bases. Falta distinguir resposta inválida de abstenção. Os testes históricos continuam antes da atualização.
+- knowledge_discoveries.content_id é singular. knowledge_reviews, knowledge_decisions e knowledge_synthesis_runs registram fatos diferentes. Preservar os campos e anexar relações versionadas. Vetores existentes estão em knowledge_chunks.embedding. Não recalcular embeddings pagos.
+- MotherContents, KnowledgeCycle e Curation filtram por perfil ou vínculo livre. Não esconder uma decisão quando uma fonte serve a outra base. Conteúdo com origem de marca precisa de escopo explícito mesmo sem perfil de origem.
+- Campanhas adotam content_base_uses.version_id. Jornadas e ACJs seguem o contexto de produção e não devem receber uma nova voz da curadoria. ProductionHub e cycle-production devem ler o mesmo estoque. approve_cycle_production e save_production_progress conferem uso exclusivo por descoberta. Reuso precisa de recorte editorial próprio e reserva independente. Não substituir versões já adotadas nem reescrever planos ou posts.
+- Leitura por proprietário e marca. Escrita exige membro editor ou proprietário ativo. Claim e conclusão restritos ao serviço. Dados do perfil orientam expressão na produção. Interruptor de síntese e orçamento são independentes da autonomia.
+- Publicação depende de validação isolada e autorização própria para o backend compartilhado. Sem deploy direto.

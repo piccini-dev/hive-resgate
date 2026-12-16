@@ -5,7 +5,7 @@
 import { checkRateLimit, errorResponse, getUserGeminiKey, internalUserId, isServiceCall, jsonResponse, logUsage, preflight, userIdFromAuth } from '../_shared/security.ts';
 import { callGeminiJson, parseJsonLoose, svcHeaders } from '../_shared/gemini.ts';
 import { SCAN_BATCH, parseDiscoveries, scanPrompt } from '../_shared/discovery.ts';
-import { territoryPrompt, parseTerritory, parseSemanticLinks, TERRITORY_MAX_OUTPUT, type TerritoryInput } from '../_shared/territory.ts';
+import { territoryPrompt, classifyOpportunity, processOpportunity, TERRITORY_MAX_OUTPUT, type TerritoryInput } from '../_shared/territory.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -104,21 +104,22 @@ async function synthesisTick(): Promise<number> {
   // O claim administrativo no banco é o gate autoritativo, desativado por padrão.
   // Mantém a opção de desligamento emergencial explícito por ambiente.
   if (Deno.env.get('HIVE_CONCEPTUAL_SYNTHESIS') === 'disabled') return 0;
-  const claim = await rest<{run_id:string;user_id:string;input:TerritoryInput}|null>('/rpc/claim_knowledge_synthesis_151',{method:'POST',body:'{}'});
-  if (!claim) return 0;
+  const claim = await rest<{run_id:string;user_id:string;input:TerritoryInput}|null>('/rpc/claim_concept_161',{method:'POST',body:'{}'});
+  return processOpportunity(claim,async claim=>{
   const model = 'gemini-3.1-flash-lite';
   let inputTokens: number|null = null, outputTokens: number|null = null;
-  const finish = (state:string, proposal:unknown=null, links:unknown[]=[]) => rest<string|null>('/rpc/finish_knowledge_synthesis_151',{
-    method:'POST',body:JSON.stringify({p_run:claim.run_id,p_state:state,p_model:model,p_input:inputTokens,p_output:outputTokens,p_proposal:proposal,p_links:links})
+  const finish = (state:string, proposal:unknown=null) => rest<string|null>('/rpc/finish_concept_161',{
+    method:'POST',body:JSON.stringify({p_run:claim.run_id,p_state:state,p_model:model,p_input:inputTokens,p_output:outputTokens,p_proposal:proposal})
   });
   try {
     const prompt=territoryPrompt(claim.input);
     const [setting]=await rest<Row[]>(`/user_settings?user_id=eq.${claim.user_id}&select=gemini_api_key`);
     const key=setting?.gemini_api_key;
-    if (!prompt || typeof key !== 'string' || !key.trim()) { await finish('failed'); return 0; }
+    if(!prompt){ await finish('rejected');return 0; }
+    if (typeof key !== 'string' || !key.trim()) { await finish('failed'); return 0; }
     const body=JSON.stringify({systemInstruction:{parts:[{text:prompt.sys}]},contents:[{role:'user',parts:[{text:prompt.usr}]}],
       generationConfig:{temperature:0.2,maxOutputTokens:TERRITORY_MAX_OUTPUT,responseMimeType:'application/json'}});
-    if(new TextEncoder().encode(body).length>65000){ await finish('failed'); return 0; }
+    if(new TextEncoder().encode(body).length>65000){ await finish('rejected'); return 0; }
     const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
       method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body,signal:AbortSignal.timeout(45000)
     });
@@ -128,16 +129,17 @@ async function synthesisTick(): Promise<number> {
     outputTokens=json.usageMetadata?.candidatesTokenCount??null;
     await logUsage({userId:claim.user_id,provider:'gemini',product:'text',model,tokens_input:inputTokens??undefined,tokens_output:outputTokens??undefined,metadata:{fn:'library-scan',action:'conceptual_synthesis',run_id:claim.run_id}});
     const text=json.candidates?.[0]?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('')??'';
-    if(json.candidates?.[0]?.finishReason==='MAX_TOKENS') throw Error('Síntese truncada: MAX_TOKENS');
-    const decoded=parseJsonLoose<unknown>(text);
-    const proposal=parseTerritory(decoded,claim.input);
-    const links=parseSemanticLinks(decoded,claim.input,proposal);
-    return (await finish(proposal?'proposed':'empty',proposal,links)) ? 1 : 0;
+    if(json.candidates?.[0]?.finishReason==='MAX_TOKENS') { await finish('rejected'); return 0; }
+    let decoded: unknown;
+    try { decoded=parseJsonLoose<unknown>(text); } catch { await finish('rejected'); return 0; }
+    const {state,proposal}=classifyOpportunity(decoded,claim.input);
+    return (await finish(state,proposal)) ? 1 : 0;
   } catch(e) {
     console.warn('[library-scan] síntese',safeError(e));
     await finish('failed').catch(()=>undefined);
     return 0;
   }
+  });
 }
 
 async function tick(): Promise<Result> {

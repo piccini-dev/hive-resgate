@@ -13,9 +13,9 @@ const modes = {
   assisted: ['Assistida', 'Você decide sobre novas bases e vínculos.'],
   balanced: [
     'Equilibrada',
-    'Enriquece bases com alta aderência. Novos territórios passam pela sua decisão.',
+    'Pode incorporar após oito aprovações no mesmo tema e tipo de decisão.',
   ],
-  auto: ['Autônoma', 'Aplica os mesmos controles. Novos territórios passam pela sua decisão.'],
+  auto: ['Autônoma', 'Pode incorporar após cinco aprovações no mesmo tema e tipo de decisão.'],
 };
 type Mode = keyof typeof modes;
 type Summary = { autonomy: Mode; checked_at: string | null; last_review: string | null };
@@ -113,13 +113,11 @@ export function Autonomy() {
       <details>
         <summary className="cursor-pointer">Como a Hive ganha autonomia?</summary>
         <p className="mt-2">
-          Para criar uma base, contam as últimas dez decisões de criação com pelo menos 90 pontos nos últimos 90
-          dias, por perfil. Ajustes, recusas ou reversões nesse grupo suspendem a criação automática. A Hive também
-          exige duas fontes originais identificadas, um perfil claro e uma ideia sem sobreposição detectada.
+          Para cada marca, tema e tipo de decisão, a Hive considera até dez avaliações dos últimos 90 dias.
+          Ajustes, recusas ou reversões suspendem a autonomia naquele contexto. No modo assistido, você sempre decide.
         </p>
         <p className="mt-2">
-          Você continua decidindo sobre mudanças de tese, fusões e exclusões. O histórico permite desfazer ações
-          automáticas enquanto o material estiver livre.
+          Novas versões preservam a tese anterior e as campanhas que já a adotaram.
         </p>
       </details>
     </section>
@@ -231,7 +229,7 @@ export function Recommendations(props: Props) {
   const pending = items.filter(
     (r) =>
       r.state === 'pending' &&
-      r.ids.every((id) => props.stock.some((d) => d.id === id && !d.content_id && d.status === 'active')),
+      r.ids.every((id) => props.stock.some((d) => d.id === id && (!d.content_id || r.evidence.origin === 'concept_161') && d.status === 'active')),
   );
   const history = items.filter((r) => r.state !== 'pending');
   const automatic = history.filter((r) => r.state === 'automatic').slice(0, 2);
@@ -290,13 +288,15 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
       : d.kind === 'review'
         ? 'Revisar possível sobreposição'
         : 'Enriquecer referências';
-  const conceptual = d.evidence.origin === 'conceptual_151';
+  const byBrand = d.evidence.origin === 'concept_161';
+  const conceptual = byBrand || d.evidence.origin === 'conceptual_151';
   const semantic = d.evidence.origin === 'semantic_151';
-  const requiresChoice = d.kind === 'review' || (!target && !profile);
+  const requiresChoice = d.kind === 'review' || (!byBrand && !target && !profile);
   async function decide(action: string) {
     B(true);
     try {
-      await db.rpc('decide_knowledge', {
+      if (byBrand) await db.rpc('decide_concept_161', {p_id:d.id,p_action:action,p_title:title,p_thesis:thesis});
+      else await db.rpc('decide_knowledge', {
         p_brand: brand,
         p_action: action,
         p_id: d.id,
@@ -316,7 +316,7 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
   return (
     <article className="my-3 space-y-2 rounded-lg border p-4">
       <p className="text-xs text-muted-foreground">
-        {kind} · {name(base?.profile_id ?? d.profile_id) ?? 'Perfil a confirmar'}
+        {byBrand && target ? 'Evoluir tese' : kind} · {byBrand ? 'Acervo da marca' : name(base?.profile_id ?? d.profile_id) ?? 'Perfil a confirmar'}
         {!pending && ' · ' + states[d.state] + ' · ' + date(d.decided_at)}
       </p>
       <h4 className="font-semibold">{d.title}</h4>
@@ -328,6 +328,7 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
       )}
       {conceptual ? (
         <div className="space-y-2">
+           {byBrand && <p>Calibração do tema · {d.evidence.approved} de {d.evidence.required} aprovações <progress aria-label="Calibração do tema" value={d.evidence.approved} max={d.evidence.required}/></p>}
           <strong>Desdobramentos do território</strong>
           <ul className="list-disc pl-5">{d.evidence.subthemes?.map(s => <li key={s.title}>{s.title}</li>)}</ul>
           <details><summary>Possibilidades editoriais</summary><ul className="list-disc pl-5">{d.evidence.applications?.map(a => <li key={a}>{a}</li>)}</ul></details>
@@ -374,7 +375,7 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
       </details>
       {pending && edit && (
         <fieldset className="space-y-2" disabled={busy}>
-          <select
+          {!byBrand && <select
             aria-label="Destino da recomendação"
             className="w-full rounded border bg-background p-2"
             value={target}
@@ -386,10 +387,10 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
                 {c.title} · {name(c.profile_id)}
               </option>
             ))}
-          </select>
-          {!target && d.kind === 'create' && (
+          </select>}
+          {(byBrand || (!target && d.kind === 'create')) && (
             <>
-              <select
+              {!byBrand && <select
                 className="w-full rounded border bg-background p-2"
                 aria-label="Perfil da recomendação"
                 value={profile}
@@ -401,7 +402,7 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
                     {p.name}
                   </option>
                 ))}
-              </select>
+              </select>}
               <Input aria-label="Título" maxLength={180} value={title} onChange={(e) => T(e.target.value)} />
               <Textarea
                 rows={5}
@@ -422,11 +423,11 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
                 size="sm"
                 variant="accent"
                 disabled={
-                  busy || (!target && (d.kind !== 'create' || !profile || !title.trim() || !thesis.trim()))
+                  busy || (byBrand ? title.trim().length < 12 || thesis.trim().length < 300 : (!target && (d.kind !== 'create' || !profile || !title.trim() || !thesis.trim())))
                 }
                 onClick={() => void decide('approve')}
               >
-                {target ? 'Incorporar referências' : 'Aprovar'}
+                {byBrand ? 'Aprovar versão' : target ? 'Incorporar referências' : 'Aprovar'}
               </Button>
             )}
             <Button
@@ -456,7 +457,7 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
                 Ver conteúdo
               </Link>
             )}
-            {d.state === 'automatic' && (
+            {(d.state === 'automatic' || (byBrand && ['approved','adjusted'].includes(d.state))) && (
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void decide('undo')}>
                 Desfazer
               </Button>

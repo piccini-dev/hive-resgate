@@ -10,7 +10,10 @@ export const baseApi = {
     ]);
     // Posts históricos importados não são promovidos silenciosamente a conteúdos mãe.
     return contents.filter(c => c.status !== 'discarded' && (versions.some(v => v.content_id === c.id) || c.validation_format === 'knowledge_base' || c.metadata?.purpose === 'knowledge_base'))
-      .map(content => ({ content, version: versions.find(v => v.content_id === content.id) ?? null }));
+      .map(content => {
+        const version = versions.find(v => v.content_id === content.id) ?? null;
+        return { content: version && content.status === 'validated' ? {...content, body:version.body} : content, version };
+      });
   },
   async listByCycle(cycleId: string, includeDrafts = true): Promise<Content[]> {
     const [originals, uses, drafts] = await Promise.all([
