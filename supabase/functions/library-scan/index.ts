@@ -5,7 +5,7 @@
 import { checkRateLimit, errorResponse, getUserGeminiKey, internalUserId, isServiceCall, jsonResponse, logUsage, preflight, userIdFromAuth } from '../_shared/security.ts';
 import { callGeminiJson, parseJsonLoose, svcHeaders } from '../_shared/gemini.ts';
 import { SCAN_BATCH, parseDiscoveries, scanPrompt } from '../_shared/discovery.ts';
-import { territoryPrompt, parseTerritory, TERRITORY_MAX_OUTPUT, type TerritoryInput } from '../_shared/territory.ts';
+import { territoryPrompt, parseTerritory, parseSemanticLinks, TERRITORY_MAX_OUTPUT, type TerritoryInput } from '../_shared/territory.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -106,8 +106,8 @@ async function synthesisTick(): Promise<number> {
   if (!claim) return 0;
   const model = 'gemini-3.1-flash-lite';
   let inputTokens: number|null = null, outputTokens: number|null = null;
-  const finish = (state:string, proposal:unknown=null) => rest<string|null>('/rpc/finish_knowledge_synthesis_151',{
-    method:'POST',body:JSON.stringify({p_run:claim.run_id,p_state:state,p_model:model,p_input:inputTokens,p_output:outputTokens,p_proposal:proposal})
+  const finish = (state:string, proposal:unknown=null, links:unknown[]=[]) => rest<string|null>('/rpc/finish_knowledge_synthesis_151',{
+    method:'POST',body:JSON.stringify({p_run:claim.run_id,p_state:state,p_model:model,p_input:inputTokens,p_output:outputTokens,p_proposal:proposal,p_links:links})
   });
   try {
     const prompt=territoryPrompt(claim.input);
@@ -126,8 +126,10 @@ async function synthesisTick(): Promise<number> {
     outputTokens=json.usageMetadata?.candidatesTokenCount??null;
     await logUsage({userId:claim.user_id,provider:'gemini',product:'text',model,tokens_input:inputTokens??undefined,tokens_output:outputTokens??undefined,metadata:{fn:'library-scan',action:'conceptual_synthesis',run_id:claim.run_id}});
     const text=json.candidates?.[0]?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('')??'';
-    const proposal=parseTerritory(parseJsonLoose<unknown>(text),claim.input);
-    return (await finish(proposal?'proposed':'empty',proposal)) ? 1 : 0;
+    const decoded=parseJsonLoose<unknown>(text);
+    const proposal=parseTerritory(decoded,claim.input);
+    const links=parseSemanticLinks(decoded,claim.input,proposal);
+    return (await finish(proposal?'proposed':'empty',proposal,links)) ? 1 : 0;
   } catch(e) {
     console.warn('[library-scan] síntese',safeError(e));
     await finish('failed').catch(()=>undefined);
