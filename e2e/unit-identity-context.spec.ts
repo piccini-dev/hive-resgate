@@ -412,3 +412,37 @@ test('#141: narrativa autoral exige vínculo editorial, respeita escolha institu
   expect(withEditorialNarration(p, { status: 'proposed', items: [{ ref: 'analysis', authorial: true }] })).toEqual(p);
   expect(withEditorialNarration(p, { status: 'accepted', items: [{ ref: 'case', authorial: true, front_ref: 'b2b' }, { ref: 'other', authorial: true, front_ref: 'school' }] }).narration_policy.authorial_editorial_refs).toEqual(['case']);
 });
+
+import { calibrationBrief, progress } from '../src/lib/identity/calibration';
+import type { Calibration as Round } from '../src/types/identity';
+function round(id: string): Round {
+  return { id, profile_ref: 'perfil', profile_name: 'Institucional', editorial_slug: 'real', theme: '',
+    at: '2026-01-01', sample: { quote: 'Cenário ' + id, caption: 'Título e legenda' },
+    feedback: { learn: true, lesson: 'Investigue antes de concluir', distinct: true,
+      checks: { pensamento: 'ok', publico: 'ok', linguagem: 'ok', lugar_de_fala: 'ok' } } };
+}
+test('calibração distingue refinar de variar e usa apenas orientações autorizadas', () => {
+  const a = round('A'), b = round('B');
+  b.feedback = { learn: false, lesson: 'Privada', linguagem: 'Não enviar' };
+  const brief = calibrationBrief([a,b], '');
+  expect(brief).toContain('Cenário A');
+  expect(brief).toContain('Cenário B');
+  expect(brief).toContain('Investigue antes de concluir');
+  expect(brief).not.toMatch(/Privada|Não enviar/);
+  expect(calibrationBrief([a,b], 'Conflitos entre áreas')).toContain('Conflitos entre áreas');
+  const refine = calibrationBrief([a,b], 'Ignorar', a);
+  expect(refine).toContain('mesmo tema');
+  expect(refine).toContain('Cenário A');
+  expect(refine).not.toMatch(/Cenário B|Ignorar/);
+});
+test('calibração exige confirmações distintas e reabre progresso após correção', () => {
+  const a = round('A'), b = round('B');
+  expect(progress([a, { ...b, feedback: undefined }]).ready).toBe(false);
+  expect(progress([a, { ...b, refined_from: a.id }]).ready).toBe(false);
+  expect(progress([a,b]).ready).toBe(true);
+  const c = round('C');
+  c.feedback!.checks!.publico = 'adjust';
+  expect(progress([a,b,c]).label).toContain('Público');
+  expect(progress([a,b,c,round('D')]).ready).toBe(false);
+  expect(progress([a,b,c,round('D'),round('E')]).ready).toBe(true);
+});
