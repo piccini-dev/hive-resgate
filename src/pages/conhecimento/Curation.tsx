@@ -76,13 +76,15 @@ export function Autonomy() {
       .catch(() => E(true));
   }, []);
   async function change(key: Mode) {
+    const previous = mode;
+    M(key);
     D(true);
     try {
       await db.rpc('decide_knowledge', { p_brand: brand, p_action: key });
-      M(key);
       toast.success('Autonomia atualizada para as próximas revisões.');
     } catch {
-      toast.error('Não foi possível salvar a autonomia.');
+      M(previous);
+      toast.error('Não foi possível salvar a autonomia. A opção anterior foi restaurada.');
     } finally {
       D(false);
     }
@@ -91,6 +93,7 @@ export function Autonomy() {
     <section className="space-y-3 rounded-xl border bg-card p-4 text-sm" id="autonomia">
       <h2 className="font-semibold text-lg">Autonomia da Hive</h2>
       <p>Escolha como a Hive cuida do seu acervo nesta marca. As decisões sobre publicação continuam separadas.</p>
+      {busy && <p role="status">Salvando autonomia…</p>}
       {error && <p role="alert">Não foi possível carregar a configuração.</p>}
       <fieldset className="grid gap-2 md:grid-cols-3" disabled={!mode || busy}>
         {(Object.keys(modes) as Mode[]).map((k) => (

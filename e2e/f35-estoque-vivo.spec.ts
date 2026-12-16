@@ -112,10 +112,12 @@ test.describe('F35 · estoque vivo', () => {
     const autonomy=page.locator('#autonomia');
     await expect(autonomy.getByRole('radio',{name:/Equilibrada/})).toBeChecked();
     await autonomy.getByRole('radio',{name:/Assistida/}).check();
+    await expect(autonomy.getByRole('radio',{name:/Assistida/})).toBeEnabled();
     await expect(autonomy.getByRole('radio',{name:/Assistida/})).toBeChecked();
     await page.reload();
     await expect(autonomy.getByRole('radio',{name:/Assistida/})).toBeChecked();
     await autonomy.getByRole('radio',{name:/Equilibrada/}).check();
+    await expect(autonomy.getByRole('radio',{name:/Equilibrada/})).toBeEnabled();
     await expect(autonomy.getByRole('radio',{name:/Equilibrada/})).toBeChecked();
   });
 
