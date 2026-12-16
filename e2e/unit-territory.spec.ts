@@ -26,3 +26,12 @@ test('vínculos semânticos: destino conhecido, abstenção e exclusividade',()=
  expect(parseSemanticLinks({links:[{...link,target:'inventado'}]},input,null)).toEqual([]);
  expect(parseSemanticLinks({links:[link]},input,parseTerritory(good,input))).toEqual([]);
 });
+
+test('marca com dois perfis: compara bases dos dois e não atribui território a perfil',()=>{
+ const profiles=[{id:'p1',name:'Institucional',identity:'Liderança nas organizações'},{id:'p2',name:'Academia',identity:'Desenvolvimento humano'}];
+ const multi={...input,profiles,bases:[{...input.bases[0],profile_id:'p1'},{id:'b2',title:'Aprendizagem adulta',thesis:'Desenvolvimento por experiência.',profile_id:'p2'}]};
+ const prompt=territoryPrompt(multi); expect(prompt).not.toBeNull();
+ const sent=JSON.parse(prompt!.usr); expect(sent.profiles).toHaveLength(2); expect(sent.bases.map((b:{profile_id:string})=>b.profile_id)).toEqual(['p1','p2']);
+ expect(parseTerritory(good,multi)).not.toHaveProperty('profile_id');
+ expect(territoryPrompt({...multi,bases:[{...multi.bases[0],profile_id:'outra-marca'}]})).toBeNull();
+});

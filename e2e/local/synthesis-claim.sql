@@ -14,3 +14,9 @@ do $$ begin
  if has_function_privilege('authenticated','public.apply_semantic_links_151(uuid,jsonb,uuid[])','execute') then raise exception 'Vínculo exposto'; end if;
  if public.apply_semantic_links_151('00000000-0000-0000-0000-000000000000','[]','{}')<>0 then raise exception 'Vínculo sem reserva'; end if;
 end $$;
+
+do $$ begin
+ if has_function_privilege('authenticated','public.synthesis_profiles_153(uuid)','execute') then raise exception 'Perfis internos expostos'; end if;
+ if public.synthesis_profiles_153('00000000-0000-0000-0000-000000000000') <> '[]'::jsonb then raise exception 'Escopo vazio retornou perfis'; end if;
+ if exists(select from information_schema.columns where table_schema='public' and table_name='knowledge_synthesis_runs' and column_name='profile_id' and is_nullable='NO') then raise exception 'Perfil ainda obrigatório na rodada'; end if;
+end $$;
