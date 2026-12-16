@@ -13,9 +13,9 @@ const modes = {
   assisted: ['Assistida', 'Você decide sobre novas bases e vínculos.'],
   balanced: [
     'Equilibrada',
-    'Enriquece bases com alta aderência. Criação automática após oito aprovações por perfil.',
+    'Enriquece bases com alta aderência. Novos territórios passam pela sua decisão.',
   ],
-  auto: ['Autônoma', 'Aplica os mesmos controles. Criação automática após cinco aprovações por perfil.'],
+  auto: ['Autônoma', 'Aplica os mesmos controles. Novos territórios passam pela sua decisão.'],
 };
 type Mode = keyof typeof modes;
 type Summary = { autonomy: Mode; checked_at: string | null; last_review: string | null };
@@ -31,6 +31,9 @@ type Decision = {
   target: string | null;
   decided_at: string | null;
   evidence: {
+    origin?: string;
+    subthemes?: { title: string; ids: string[] }[];
+    applications?: string[];
     comparison: string | null;
     reason: string;
     originals: number;
@@ -287,6 +290,8 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
       : d.kind === 'review'
         ? 'Revisar possível sobreposição'
         : 'Enriquecer referências';
+  const conceptual = d.evidence.origin === 'conceptual_151';
+  const semantic = d.evidence.origin === 'semantic_151';
   const requiresChoice = d.kind === 'review' || (!target && !profile);
   async function decide(action: string) {
     B(true);
@@ -318,10 +323,16 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
       <p>{d.thesis}</p>
       {d.evidence.comparison && (
         <p>
-          Base relacionada · <strong>{d.evidence.comparison}</strong>
+          {conceptual ? 'Distinção em relação ao acervo' : 'Base relacionada'} · <strong>{d.evidence.comparison}</strong>
         </p>
       )}
-      <div className="flex gap-3 items-center">
+      {conceptual ? (
+        <div className="space-y-2">
+          <strong>Desdobramentos do território</strong>
+          <ul className="list-disc pl-5">{d.evidence.subthemes?.map(s => <li key={s.title}>{s.title}</li>)}</ul>
+          <details><summary>Possibilidades editoriais</summary><ul className="list-disc pl-5">{d.evidence.applications?.map(a => <li key={a}>{a}</li>)}</ul></details>
+        </div>
+      ) : !semantic && <div className="flex gap-3 items-center">
         <progress
           className={'w-32 ' + (d.score >= 90 ? 'accent-emerald-500' : 'accent-amber-500')}
           aria-label="Aderência"
@@ -331,20 +342,20 @@ function Recommendation({ d, brand, profiles, valid, stock, reload }: Props & { 
         <strong>
           {d.score}/100 · {d.score >= 90 ? 'Excelente aderência' : 'Boa aderência'}
         </strong>
-      </div>
-      {pending && <p>{d.evidence.reason}</p>}
+      </div>}
+      {(pending || semantic) && <p>{d.evidence.reason}</p>}
       <details>
-        <summary className="cursor-pointer underline">Entender a nota e ver {d.ids.length} referências</summary>
-        <p className="my-2 text-xs">
+        <summary className="cursor-pointer underline">{conceptual || semantic ? 'Ver' : 'Entender a nota e ver'} {d.ids.length} referências</summary>
+        {!conceptual && !semantic && <p className="my-2 text-xs">
           A nota mede sinais no texto, no perfil e nas fontes. A origem é estimada pelo título do documento. A nota
           não representa uma probabilidade.
-        </p>
+        </p>}
         {d.evidence.points.map((p, i) => (
           <p key={i}>
             {labels[i]} · {p}/{weights[i]}
           </p>
         ))}
-        {d.kind === 'create' && (
+        {d.kind === 'create' && !conceptual && (
           <p>
             Calibração na análise · {d.evidence.approved} de {d.evidence.required} aprovações de alta aderência.
           </p>
