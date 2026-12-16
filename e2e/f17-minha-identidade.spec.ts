@@ -134,6 +134,7 @@ test.describe('F17 · Minha identidade', () => {
 
     // 8. calibração com o perfil EM RASCUNHO
     await page.getByLabel('Perfil da amostra').selectOption('new:pc');
+    await page.getByText('Quero propor um tema ou situação').click();
     await page.getByLabel('Tema da amostra').fill('decidir sem garantias');
     await page.getByTestId('calibrate-generate').click();
     await expect(page.getByTestId('calibration-quote')).toHaveText('Amostra calibrada');
@@ -143,6 +144,13 @@ test.describe('F17 · Minha identidade', () => {
     await page.getByLabel('Guardar como aprendizado deste perfil').check();
     await page.getByTestId('calibration-feedback-save').click();
     await expect(page.getByTestId('calibration-feedback-done')).toBeVisible();
+    expect(gen.at(-1)?.briefing).toContain('decidir sem garantias');
+    await page.getByText('Refinar esta amostra').click();
+    await expect(page.getByTestId('calibration')).toHaveCount(2);
+    expect(gen.at(-1)?.briefing).toContain('Na frente C, comece pela decisão concreta.');
+    expect(gen.at(-1)?.briefing).toContain('mesmo tema');
+    await page.reload();
+    await expect(page.getByTestId('calibration').first()).toContainText('Refinamento');
     await nextTo(page, 'activate');
 
     // 9. ativar: impacto e alcance
@@ -262,10 +270,10 @@ test.describe('F17 · Minha identidade', () => {
     await expect(page.getByTestId('calibration-stale')).toBeVisible();
     await expect(page.getByTestId('step-next')).toBeDisabled();
     await page.getByTestId('calibrate-generate').click();
-    await expect(page.getByTestId('calibration-quote').last()).toHaveText('Nova voz institucional');
+    await expect(page.getByTestId('calibration-quote').first()).toHaveText('Nova voz institucional');
     expect(generated.at(-1)).toMatchObject({ calibration: { profile_ref: b.profileA, narrator: 'default' } });
-    await page.getByLabel('Feedback: Linguagem').last().fill('Expressão institucional correta');
-    await page.getByTestId('calibration-feedback-save').last().click();
+    await page.getByLabel('Feedback: Linguagem').first().fill('Expressão institucional correta');
+    await page.getByTestId('calibration-feedback-save').first().click();
     await nextTo(page, 'activate');
     await page.getByTestId('activate').click();
     await expect(page.getByTestId('setup-done')).toBeVisible();

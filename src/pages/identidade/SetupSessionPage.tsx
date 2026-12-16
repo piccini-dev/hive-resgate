@@ -2,6 +2,7 @@
 // Materiais → O que a Hive entendeu → Perfis → Editorias → Calibração → Ativar → Pronto.
 // Tudo fica salvo na sessão (retomável). A configuração ativa só muda ao ATIVAR.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { calibrationBrief, dimensions, progress } from '@/lib/identity/calibration';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, HelpCircle, Link2, Loader2, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
@@ -113,8 +114,9 @@ export function SetupSessionPage() {
         <p className="text-xs text-muted-foreground">Tudo fica salvo — você pode sair e continuar depois.</p>
       </div>
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{MODE_LABELS[s.mode]}{targetNames ? ` · ${targetNames}` : ''}</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{MODE_LABELS[s.mode]}{targetNames ? ' · Perfil original · ' + targetNames : ''}</p>
         <h1 className="font-display text-2xl font-bold">{STEP_LABELS[step]}</h1>
+        {s.mode === 'recalibrate' && <p className="text-sm">Em revisão · {calibrationProfiles(s, draft).map(p => p.name).join(', ')}</p>}
       </div>
       <ol className="flex flex-wrap gap-1.5 text-xs" data-testid="setup-stepper">
         {steps.map((x, i) => (
@@ -154,7 +156,9 @@ export function SetupSessionPage() {
       {step === 'editorials' && (
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">Escolha os olhares que fazem sentido para este perfil. A Hive pode recomendar poucas editorias para começar, aproveitando as existentes ou criando adaptações. As editorias de outras frentes permanecem preservadas.</p>
-          <Button variant="outline" onClick={() => void setBlock('editorials', () => existingEditorialProposal(draft, s), 'select-existing')}>Selecionar entre as existentes</Button>
+          <ExistingPicker key={JSON.stringify(s.proposals.editorials)} proposal={s.proposals.editorials}
+            options={existingEditorialProposal({ ...draft, editorials: st.editorials.map(e => ({ ...e })) }, s)}
+            apply={p => setBlock('editorials', () => p, 'select-existing')} />
           <BlockCard block="editorials" proposal={s.proposals.editorials} draft={draft} busy={busy === 'editorials'} {...blockOps('editorials')} onSkip={undefined} />
           <NextBar disabled={s.proposals.editorials?.status !== 'accepted' || !(s.proposals.editorials.items ?? []).some((e) => e.selected !== false && e.action !== 'archive')} label="Continuar para a calibração" onNext={next} hint="Selecione e aceite ao menos uma editoria para este perfil." />
         </div>
@@ -166,12 +170,36 @@ export function SetupSessionPage() {
   );
 }
 
+function ExistingPicker({ proposal, options, apply }: {
+  proposal?: BlockProposal; options: BlockProposal; apply: (p: BlockProposal) => Promise<unknown>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [ids, setIds] = useState<string[]>([]);
+  const available = (options.items ?? []).filter(e => e.is_active !== false && e.curation_status !== 'archived'
+    && !proposal?.items?.some(i => i.ref === e.ref || i.source_ref === e.ref || i.slug && i.slug === e.slug));
+  if (!proposal) return <Button variant="outline" onClick={() => void apply({ ...options, items: available })}>Selecionar entre as existentes</Button>;
+  if (!open) return <Button variant="outline" onClick={() => setOpen(true)}>Adicionar editorias existentes</Button>;
+  return <section className="space-y-2 rounded-xl border p-3 text-sm">
+    {!available.length && <p>Todas as editorias compatíveis já estão na proposta.</p>}
+    {available.map(e => <label key={e.ref} className="block"><input type="checkbox" checked={ids.includes(e.ref)}
+      onChange={ev => setIds(ev.target.checked ? [...ids, e.ref] : ids.filter(id => id !== e.ref))} /> {String(e.name)}</label>)}
+    <Button disabled={!ids.length} onClick={() => void apply({ ...proposal, status: 'proposed',
+      items: [...(proposal.items ?? []), ...available.filter(e => ids.includes(e.ref))] })}>Adicionar selecionadas</Button>
+    <Button variant="ghost" onClick={() => { setIds([]); setOpen(false); }}>Cancelar</Button>
+  </section>;
+}
+
 function InstitutionalProfile({ s, draft, onConsolidate }: { s: SetupSession; draft: ReturnType<typeof draftOf>; onConsolidate: (profile: string, emitter: string) => void }) {
   const profiles = calibrationProfiles(s, draft);
   const emitters = draft.emitters.filter((e) => e.kind === 'institutional');
   const [profile, setProfile] = useState(profiles[0]?.id ?? '');
   const [emitter, setEmitter] = useState(emitters[0]?.id ?? '');
   if (!profiles.length || !emitters.length) return null;
+  const consolidated = s.proposals.profiles?.items?.some(i => i.consolidate_into || (i.narration_policy && i.why?.startsWith('Um perfil operacional')));
+  if (consolidated) return <p role="status" className="rounded-xl border p-3 text-sm">
+    {s.proposals.profiles?.status === 'accepted' ? 'Proposta aceita · aguardando ativação.' : 'Perfil único proposto. Confira a voz e aceite o bloco acima.'}
+    {' '}Histórico preservado. {s.proposals.profiles?.items?.filter(i => i.consolidate_into).map(i => 'Arquivar se não houver vínculos · ' + i.name).join(' ')}
+  </p>;
   return <section className="space-y-3 rounded-xl border p-4" data-testid="institutional-profile">
     <p className="text-sm font-semibold">Uma comunicação institucional, com exceções autorais por editoria</p>
     <p className="text-xs text-muted-foreground">O perfil escolhido mantém seu identificador. Rascunhos redundantes da mesma frente são propostos para arquivamento, preservando histórico e versões. A ativação confere seus vínculos.</p>
@@ -341,29 +369,54 @@ function CalibrationStep({ s, st, draft, save, onNext, onBackToProfiles, onBackT
   const skipped = (s.reviews ?? []).some((r) => r.action === 'calibration_skipped' && r.note === JSON.stringify(setupRevision(s)));
   const withFeedback = (s.calibrations ?? []).filter((c) => c.feedback && currentCalibration(s, c));
 
-  async function sample() {
+  const [manual, setManual] = useState(false);
+  const voice = allowAuthorial ? narrator : 'default';
+  const history = (s.calibrations ?? []).filter(c => currentCalibration(s, c) && c.profile_ref === profile?.id);
+  const memory = history.filter(c => (c.narrator ?? 'default') === voice);
+  const rounds = memory.filter(c => c.editorial_ref === selectedEditorial?.id);
+  const tracks = editorials.flatMap(e => {
+    const voices = (profile?.narration_policy as { authorial_editorial_refs?: string[] } | undefined)?.authorial_editorial_refs?.includes(e.id)
+      ? ['default', 'authorial'] as const : ['default'] as const;
+    return voices.map(v => ({ id: e.id, name: e.name, voice: v,
+      ...progress(history.filter(c => c.editorial_ref === e.id && (c.narrator ?? 'default') === v)) }));
+  });
+  const ready = tracks.length > 0 && tracks.every(t => t.ready);
+  const last = rounds.at(-1);
+  const current = progress(rounds);
+  const nextTrack = tracks.find(t => !t.ready);
+  const suggestChange = current.ready && !ready && nextTrack;
+  const jump = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }));
+  async function sample(source?: Calibration) {
     setBusy(true);
     try {
       if (!selectedEditorial || !profile) throw new Error('Selecione um perfil e uma editoria aprovados.');
       if (await identityApi.setupCapabilities() !== 2) throw new Error('A atualização da calibração ainda precisa ser publicada no servidor. Sua sessão continua salva.');
       const revision = setupRevision(s);
-      const r = await edge.generateContent({ editorial_slug: selectedEditorial.slug, target_platform: 'linkedin', variations: 1, briefing: theme.trim() ? `Tema da amostra: ${theme.trim()}` : undefined,
+      const r = await edge.generateContent({ editorial_slug: selectedEditorial.slug, target_platform: 'linkedin', variations: 1, briefing: calibrationBrief(memory, manual ? theme.trim() : "", source),
         calibration: { session_id: s.id, profile_ref: profile.id, editorial_ref: selectedEditorial.id, narrator: allowAuthorial ? narrator : 'default', context_revision: revision } });
       if (!r.calibration_context || !currentCalibration(s, { context_revision: r.calibration_context.revision } as Calibration)) throw new Error('A configuração mudou durante a geração. Revise o perfil e as editorias antes de tentar novamente.');
       const v = r.variations?.[0] ?? r;
-      const cal: Calibration = { id: crypto.randomUUID(), profile_ref: profile.id, profile_name: profile.name, editorial_slug: selectedEditorial.slug, editorial_ref: selectedEditorial.id, narrator: allowAuthorial ? narrator : 'default', context_revision: revision, theme: theme.trim(),
+      if (!v.quote?.trim() && !v.caption?.trim()) throw new Error('A Hive não retornou um texto. Tente novamente.');
+      if (!source && memory.some(c => c.sample.quote.trim() === v.quote?.trim() && c.sample.caption.trim() === v.caption?.trim())) {
+        throw new Error('A Hive repetiu uma amostra anterior. Escolha uma situação diferente para continuar.');
+      }
+      const cal: Calibration = { id: crypto.randomUUID(), profile_ref: profile.id, profile_name: profile.name, editorial_slug: selectedEditorial.slug, editorial_ref: selectedEditorial.id, narrator: allowAuthorial ? narrator : 'default', context_revision: revision, theme: source?.theme ?? (manual ? theme.trim() : ""), refined_from: source ? source.refined_from ?? source.id : undefined,
         sample: { quote: String(v.quote ?? ''), caption: String(v.caption ?? '') }, at: new Date().toISOString() };
       const latest = await identityApi.session(s.id);
       if (!latest || !currentCalibration(latest, cal)) throw new Error('O perfil ou as editorias mudaram durante a geração. Gere outra amostra com a configuração atual.');
       await save({ calibrations: [...(latest.calibrations ?? []), cal], status: 'calibrating' });
-      setTheme('');
+      setTheme(''); setManual(false); jump('round-' + cal.id);
     } catch (e) { toast.error((e as Error).message.slice(0, 200)); } finally { setBusy(false); }
   }
-  const saveFeedback = (c: Calibration, fb: NonNullable<Calibration['feedback']>) => save({ calibrations: s.calibrations.map((x) => (x.id === c.id ? { ...x, feedback: fb } : x)) });
+  const saveFeedback = async (c: Calibration, fb: NonNullable<Calibration['feedback']>) => {
+    await save({ calibrations: s.calibrations.map(x => x.id === c.id ? { ...x, feedback: fb } : x) });
+    toast.success('Feedback registrado');
+    jump('calibration-actions');
+  };
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">Amostras geradas com o perfil EM RASCUNHO (nada é publicado nem ativado). Diga se o pensamento, a linguagem, o público e o lugar de fala soaram certos.</p>
+      <p className="text-sm text-muted-foreground">Teste como a Hive escreve antes de ativar o perfil. Avalie a leitura da situação, a linguagem, o público e quem fala. Nada é publicado ou ativado aqui.</p>
           <label className="space-y-1 text-xs"><span className="text-muted-foreground">Perfil</span>
             <select aria-label="Perfil da amostra" className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={profile?.id ?? ''} onChange={(e) => { setProfileRef(e.target.value); setNarrator('default'); }}>
               {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}{p.draft ? ' (novo)' : p.changed ? ' (revisado)' : ''}</option>)}
@@ -371,48 +424,79 @@ function CalibrationStep({ s, st, draft, save, onNext, onBackToProfiles, onBackT
       {editorials.length === 0 ? (
         <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">Selecione e aceite as editorias desta frente antes de gerar amostras. Elas podem ser testadas em rascunho.</p>
       ) : (
-        <div className="grid gap-2 rounded-2xl border bg-card p-4 sm:grid-cols-[1fr_1fr]">
+        <div id="test-options" className="grid scroll-mt-20 grid-cols-1 gap-2 rounded-2xl border bg-card p-4 sm:grid-cols-2">
           <label className="space-y-1 text-xs"><span className="text-muted-foreground">Editoria</span>
             <select aria-label="Editoria da amostra" className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={selectedEditorial?.id ?? ''} onChange={(e) => { setEditorial(e.target.value); setNarrator('default'); }}>
               {editorials.map((e) => <option key={e.id} value={e.id}>{e.name}{e.draft ? " (rascunho)" : ""}</option>)}
             </select></label>
           {allowAuthorial && <label className="space-y-1 text-xs"><span>Quem fala nesta amostra</span><select aria-label="Narrativa da amostra" className="h-9 w-full rounded-md border bg-background px-2" value={narrator} onChange={(e) => setNarrator(e.target.value as 'default' | 'authorial')}><option value="default">Voz principal do perfil</option><option value="authorial">Exceção autoral desta editoria</option></select></label>}
-          <Input aria-label="Tema da amostra" className="sm:col-span-2" value={theme} onChange={(e) => setTheme(e.target.value)} placeholder="Tema (opcional): ex.: o que trava uma transformação que todos dizem querer" />
-          <div className="sm:col-span-2"><Button variant="accent" disabled={busy || !profile || !selectedEditorial} onClick={() => void sample()} data-testid="calibrate-generate">
-            {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Gerando amostra…</> : <><Sparkles className="h-4 w-4" /> Gerar amostra</>}</Button></div>
+          {!allowAuthorial && <p className="self-end text-sm">Voz principal do perfil</p>}
+          <fieldset className="space-y-2 text-sm sm:col-span-2">
+            <legend className="font-semibold">Sobre o que vamos escrever?</legend>
+            <label className="block"><input type="radio" checked={!manual} onChange={() => setManual(false)} /> Deixar a Hive escolher outro tema</label>
+            <label className="block"><input type="radio" checked={manual} onChange={() => setManual(true)} /> Quero propor um tema ou situação</label>
+            {manual && <label className="block">Tema da amostra<Textarea aria-label="Tema da amostra" rows={3} maxLength={1500}
+              value={theme} onChange={e => setTheme(e.target.value)} placeholder="Ex. Por que a mudança perde força na execução?" /></label>}
+          </fieldset>
+          <div className="sm:col-span-2"><Button variant={ready || skipped || suggestChange || (last && !last.feedback) ? "outline" : "accent"} disabled={busy || !profile || !selectedEditorial || (manual && !theme.trim())} onClick={() => void sample()} data-testid="calibrate-generate">
+            {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Gerando amostra…</> : <><Sparkles className="h-4 w-4" /> {last ? 'Experimentar outra amostra' : 'Gerar conteúdo de teste'}</>}</Button></div>
         </div>
       )}
-      {(s.calibrations ?? []).map((c) => <CalibrationCard key={c.id} c={c} stale={!currentCalibration(s, c)} onSave={(fb) => saveFeedback(c, fb)} />)}
+      <section id="calibration-actions" className="scroll-mt-20 space-y-2 rounded-xl border p-3 text-sm" aria-live="polite">
+        <strong>{ready ? 'Pronto para ativar' : 'Progresso deste perfil'} · {tracks.filter(t => t.ready).length} de {tracks.length} combinações validadas</strong>
+        <p>Para a recomendação, confirme as quatro dimensões em duas situações diferentes por voz e editoria. Você pode avançar antes.</p>
+        {suggestChange && <Button variant="accent" onClick={() => { setEditorial(suggestChange.id); setNarrator(suggestChange.voice); jump('test-options'); }}>Testar próxima combinação</Button>}
+        <details><summary className="cursor-pointer">Ver progresso por editoria e voz</summary>
+        {tracks.map(t => <button key={t.id + t.voice} type="button" className="block w-full rounded border p-2 text-left hover:bg-secondary"
+          onClick={() => { setEditorial(t.id); setNarrator(t.voice); jump('test-options'); }}>
+          {String(t.name)} · {t.voice === 'authorial' ? 'Autoral' : 'Principal'} · {t.count} teste(s) · {t.confirmed} situação(ões) confirmada(s)
+          <span className="block text-xs">{t.label}</span></button>)}</details>
+        {last && <p className="text-xs">{String(selectedEditorial?.name)} · {current.label}</p>}
+        {last?.feedback && <p>Feedback registrado. {current.ready ? ready ? 'Confira o resumo antes de ativar.' : 'Esta combinação já foi validada. Experimente outra voz ou editoria.' : 'Teste outra situação para conferir se a orientação se mantém.'}</p>}
+      </section>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-2"><Button variant="ghost" onClick={onBackToProfiles}><ArrowLeft className="h-4 w-4" /> Revisar perfis</Button><Button variant="ghost" onClick={onBackToEditorials}>Revisar editorias</Button></div>
+        <div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={onBackToProfiles}><ArrowLeft className="h-4 w-4" /> Revisar perfis</Button><Button variant="ghost" onClick={onBackToEditorials}>Revisar editorias</Button></div>
         <div className="flex flex-wrap items-center gap-2">
           {!withFeedback.length && !skipped && (
             <Button variant="outline" onClick={() => save({ reviews: [...(s.reviews ?? []), { block: 'profiles', action: 'calibration_skipped', at: new Date().toISOString(), note: JSON.stringify(setupRevision(s)) }] })} data-testid="calibration-skip">Dispensar calibração</Button>
           )}
-          <Button variant="accent" disabled={!withFeedback.length && !skipped} onClick={onNext} data-testid="step-next">Continuar para ativação <ArrowRight className="h-4 w-4" /></Button>
+          <Button variant={ready || skipped ? "accent" : "outline"} disabled={busy || (!withFeedback.length && !skipped)} onClick={onNext} data-testid="step-next">Continuar para ativação <ArrowRight className="h-4 w-4" /></Button>
         </div>
       </div>
+      {[...(s.calibrations ?? [])].reverse().map(c => <CalibrationCard key={c.id} c={c} stale={!currentCalibration(s, c)} busy={busy}
+        refine={rounds.includes(c) ? () => sample(c) : undefined} onSave={fb => saveFeedback(c, fb)} />)}
     </div>
   );
 }
 
-function CalibrationCard({ c, stale, onSave }: { c: Calibration; stale: boolean; onSave: (fb: NonNullable<Calibration['feedback']>) => Promise<unknown> }) {
+function CalibrationCard({ c, stale, busy, refine, onSave }: { busy: boolean; refine?: () => void; c: Calibration; stale: boolean; onSave: (fb: NonNullable<Calibration['feedback']>) => Promise<unknown> }) {
   const [fb, setFb] = useState<NonNullable<Calibration['feedback']>>(c.feedback ?? {});
   const [open, setOpen] = useState(!c.feedback);
-  const F: Array<[keyof typeof fb, string]> = [['pensamento', 'Pensamento'], ['linguagem', 'Linguagem'], ['publico', 'Público'], ['lugar_de_fala', 'Lugar de fala']];
   return (
-    <div className="space-y-3 rounded-2xl border bg-card p-4" data-testid="calibration">
+    <div className="scroll-mt-20 space-y-3 rounded-2xl border bg-card p-4" data-testid="calibration" id={'round-' + c.id}>
+      <p className="text-xs">{new Date(c.at).toLocaleString('pt-BR')} · {c.narrator === 'authorial' ? 'Voz autoral' : 'Voz principal'}{c.refined_from && ' · Refinamento'}</p>
       <p className="text-xs text-muted-foreground">{stale && <span className="block text-amber-700" data-testid="calibration-stale">Amostra de configuração anterior — preservada como histórico. Gere uma nova para avaliar o contexto atual.</span>}{c.profile_name} · {c.editorial_slug}{c.theme ? ` · ${c.theme}` : ''}</p>
       <p className="font-display text-base font-semibold" data-testid="calibration-quote">{c.sample.quote}</p>
-      <p className="line-clamp-6 whitespace-pre-line text-sm text-muted-foreground">{c.sample.caption}</p>
-      {open ? (
+      <p className="whitespace-pre-line text-sm text-muted-foreground">{c.sample.caption}</p>
+      {c.refined_from && <a className="text-sm underline" href={'#round-' + c.refined_from}>Comparar com a original</a>}
+      {refine && !open && <Button variant="outline" disabled={busy} onClick={refine}>Refinar esta amostra</Button>}
+      {c.feedback && !open && <details className="text-sm"><summary className="cursor-pointer">Ver avaliação desta rodada</summary>
+        {dimensions.map(([k, label]) => <p key={k}>{label} · {c.feedback?.checks?.[k] === 'ok' ? 'Funcionou' : c.feedback?.checks?.[k] === 'adjust' ? 'Ajustar' : 'Sem confirmação'} {c.feedback?.[k]}</p>)}
+        <p>{c.feedback.lesson}</p></details>}
+      {stale ? null : open ? (
         <div className="space-y-2 border-t pt-3">
+          <p className="text-sm">Marque o que funcionou e registre os ajustes antes de refinar. O refinamento mantém o tema.</p>
           <div className="grid gap-2 sm:grid-cols-2">
-            {F.map(([k, l]) => <Input key={k} aria-label={`Feedback: ${l}`} value={String(fb[k] ?? '')} onChange={(e) => setFb({ ...fb, [k]: e.target.value })} placeholder={`${l}: soou certo? o que mudar?`} />)}
+            {dimensions.map(([k, l]) => <label key={k} className="text-sm">{l}
+              <select className="my-1 w-full rounded border bg-background p-2" value={fb.checks?.[k] ?? ''}
+                onChange={e => setFb({ ...fb, checks: { ...fb.checks, [k]: e.target.value || undefined } })}>
+                <option value="">A conferir</option><option value="ok">Funcionou</option><option value="adjust">Precisa de ajuste</option>
+              </select><Input aria-label={`Feedback: ${l}`} value={String(fb[k] ?? '')} onChange={(e) => setFb({ ...fb, [k]: e.target.value })} placeholder={`${l}: soou certo? o que mudar?`} /></label>)}
           </div>
+          <label className="block text-sm"><input type="checkbox" checked={!!fb.distinct} onChange={e => setFb({ ...fb, distinct: e.target.checked })} /> Confirmo que esta situação é diferente das demais avaliadas.</label>
           <Textarea aria-label="Lição para este perfil" rows={2} value={fb.lesson ?? ''} onChange={(e) => setFb({ ...fb, lesson: e.target.value })} placeholder="Lição (opcional): o que a Hive deve lembrar ao escrever por este perfil" />
-          <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={stale} checked={!stale && !!fb.learn} onChange={(e) => setFb({ ...fb, learn: e.target.checked })} aria-label="Guardar como aprendizado deste perfil" /> Guardar como aprendizado deste perfil (vale só aqui, não vira regra geral)</label>
-          <Button size="sm" variant="accent" onClick={async () => { await onSave(fb); setOpen(false); }} data-testid="calibration-feedback-save">Registrar feedback</Button>
+          <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={stale} checked={!stale && !!fb.learn} onChange={(e) => setFb({ ...fb, learn: e.target.checked })} aria-label="Guardar como aprendizado deste perfil" /> Guardar como aprendizado deste perfil (usar nas próximas amostras desta voz e guardar a lição ao ativar)</label>
+          <Button size="sm" variant="accent" disabled={busy || !(fb.lesson?.trim() || dimensions.some(([k]) => fb.checks?.[k] || fb[k]?.trim()))} onClick={async () => { await onSave(fb); setOpen(false); }} data-testid="calibration-feedback-save">Registrar feedback</Button>
         </div>
       ) : (
         <p className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400" data-testid="calibration-feedback-done"><Check className="h-3.5 w-3.5" /> Feedback registrado{c.feedback?.learn ? ' · vira aprendizado do perfil ao ativar' : ''}

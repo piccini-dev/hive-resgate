@@ -28,8 +28,9 @@ export interface BlockProposal {
   genesis_notes?: Array<{ text: string; origin: Origin }>; summary?: string; hypotheses?: string[]; adjust_request?: string; generated_at?: string;
 }
 export interface Calibration {
+  refined_from?: string;
   id: string; profile_ref: string; profile_name: string; editorial_slug: string; theme: string; sample: { quote: string; caption: string }; at: string;
-  feedback?: { pensamento?: string; linguagem?: string; publico?: string; lugar_de_fala?: string; note?: string; lesson?: string; learn?: boolean };
+  feedback?: { checks?: Partial<Record<"pensamento" | "linguagem" | "publico" | "lugar_de_fala", "ok" | "adjust">>; distinct?: boolean; pensamento?: string; linguagem?: string; publico?: string; lugar_de_fala?: string; note?: string; lesson?: string; learn?: boolean };
   context_revision?: Record<string, unknown>;
   editorial_ref?: string;
   narrator?: 'default' | 'authorial';

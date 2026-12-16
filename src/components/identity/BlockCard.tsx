@@ -119,7 +119,7 @@ export function BlockCard({ block, proposal, draft, busy, onGenerate, onChange, 
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="font-semibold">{String(it[TITLE_FIELD[block as Exclude<SetupBlock, 'brand'>]] ?? '—')}
-                          <span className="ml-2 text-[11px] font-normal text-muted-foreground">{ACTION_LABELS[it.action]}</span></p>
+                          <span className="ml-2 text-[11px] font-normal text-muted-foreground">{block === 'editorials' ? (it.source_ref ? 'Adaptada' : it.action === 'keep' ? 'Existente' : 'Nova') : ACTION_LABELS[it.action]}</span></p>
                         <div className="flex items-center gap-1.5">
                           {block === 'editorials' && <label className="flex items-center gap-1 text-xs"><input type="checkbox" aria-label={`Usar editoria ${String(it.name)}`} checked={it.selected !== false} onChange={(e) => {
                             const items = [...proposal.items!]; items[i] = { ...it, selected: e.target.checked }; onChange({ ...proposal, items, status: 'proposed' }, 'seleção editorial revisada');
