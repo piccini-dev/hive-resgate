@@ -43,3 +43,13 @@ test.describe('unit · estoque do conteúdo-mãe', () => {
     expect(freeDiscoveries(M, ds, avail).map(d => d.id)).toEqual(['antiga', 'nova']);
   });
 });
+
+import { collectStock } from '../src/lib/campaign/stockPages';
+test('acervo além do limite da API, inclusive página exata e retomada após erro', async () => {
+  for (const n of [0, 1000, 3703]) {
+    const source = Array.from({length:n}, (_,i)=>i);
+    const read = async (offset:number,size:number) => source.slice(offset,offset+size);
+    if(n) await expect(collectStock(async(o,s)=>{ if(o) throw Error('interrompido'); return read(o,s); })).rejects.toThrow('interrompido');
+    expect(await collectStock(read)).toEqual(source);
+  }
+});

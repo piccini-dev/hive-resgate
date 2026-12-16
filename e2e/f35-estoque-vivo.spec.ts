@@ -87,6 +87,25 @@ test.describe('F35 · estoque vivo', () => {
   test.beforeEach(async () => { await cleanupE2EData(); await cleanupDocs(); });
   test.afterAll(async () => { await cleanupE2EData(); await cleanupDocs(); await cleanupE2EStorage(); });
 
+  test('revisão local reúne fontes diferentes e mantém o novo tema em rascunho', async ({page}) => {
+    test.skip(process.env.HIVE_E2E_LOCAL !== '1', 'Somente Supabase isolado');
+    const a = await seedDoc(), b = await seedDoc();
+    for(const [i,doc] of [a,b,a].entries()) {
+      await seedDiscovery(doc,{title:'E2E Fonte '+i,kind:'caso',tags:['capacidade','vendas'],chunk:i});
+    }
+    await sql(`delete from knowledge_cycles where user_id=${lit(e2eUser().id)} and brand_id=${lit(BEE)}`);
+    await sql('select public.refresh_knowledge_cycle()');
+    await page.goto('/conteudos-mae');
+    const panel=page.getByTestId('knowledge-cycle');
+    await panel.getByRole('checkbox',{name:/capacidade.*vendas/}).check();
+    await panel.getByLabel('Perfil do rascunho').selectOption({index:1});
+    await panel.getByPlaceholder('Título do conteúdo mãe').fill('E2E Equilíbrio da operação');
+    await panel.getByPlaceholder(/Qual é a ideia central/).fill('O que as decisões de vendas exigem da fábrica?');
+    await panel.getByRole('button',{name:'Salvar para validação'}).click();
+    await expect(page.getByTestId('mother-proposals')).toContainText('E2E Equilíbrio da operação');
+    await expect(panel.getByRole('checkbox',{name:/capacidade.*vendas/})).toHaveCount(0);
+  });
+
   test('Biblioteca › Ver descobertas lista tipo, tags e origem; filtra soltas, descarta e varre agora', async ({ page }) => {
     const doc = await seedDoc();
     const mother = await seed('contents', { title: 'E2E Mãe ligada', status: 'validated', validation_format: 'knowledge_base', body: { frase: 'Frase da mãe.', texto: 'Texto da mãe.' }, metadata: { purpose: 'knowledge_base' } });
