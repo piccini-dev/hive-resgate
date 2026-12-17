@@ -13,21 +13,25 @@ export interface ZoneChoice {
   zone: TextZone;
   textColor: string;   // hex pro headline
   overlay: TextZone;   // onde escurecer o véu de legibilidade (= zone)
+  side?: 'left' | 'right'; // coluna lateral (M05); sem ela, faixa inteira
+  align?: 'center';
 }
+/** Lugar que a cena do M05 reservou para o título (hive-decide, _shared/visual-scene.ts). */
+export interface TextArea { lado: 'topo' | 'baixo' | 'esquerda' | 'direita'; alinhar: 'esquerda' | 'centro' }
 
 // creme oficial (texto sobre fundo escuro) e navy (texto sobre fundo claro).
 const LIGHT_TEXT = '#F1E9DA';
-const DARK_TEXT = '#1C2E4A';
+export const DARK_TEXT = '#1C2E4A';
 
 const _cache = new Map<string, ZoneChoice>();
 
 interface Stat { mean: number; variance: number }
 
-// Média e variância da luminância (0..1) de uma faixa de linhas do bitmap.
-function bandStat(data: Uint8ClampedArray, w: number, y0: number, y1: number): Stat {
+// Média e variância da luminância (0..1) de uma área do bitmap.
+function bandStat(data: Uint8ClampedArray, w: number, y0: number, y1: number, x0 = 0, x1 = w): Stat {
   let sum = 0, sumSq = 0, n = 0;
   for (let y = y0; y < y1; y++) {
-    for (let x = 0; x < w; x++) {
+    for (let x = x0; x < x1; x++) {
       const i = (y * w + x) * 4;
       // luma perceptual (Rec. 601), normalizada.
       const l = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
@@ -51,10 +55,11 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 
 // Decide a zona do texto pra um fundo. Cai num default seguro (bottom/claro) se
 // a imagem não carregar ou o canvas bloquear (tainted) — nunca quebra a composição.
-export async function analyzeTextZone(url: string | undefined): Promise<ZoneChoice> {
+// `reserved`: lugar que a cena deixou vazio. Vale quando a imagem cumpriu; senão, a zona mais calma.
+export async function analyzeTextZone(url: string | undefined, reserved?: TextArea): Promise<ZoneChoice> {
   const fallback: ZoneChoice = { zone: 'bottom', textColor: LIGHT_TEXT, overlay: 'bottom' };
   if (!url) return fallback;
-  const hit = _cache.get(url);
+  const key = `${url}|${reserved?.lado ?? ''}|${reserved?.alinhar ?? ''}`, hit = _cache.get(key);
   if (hit) return hit;
   try {
     const img = await loadImage(url);
@@ -67,6 +72,19 @@ export async function analyzeTextZone(url: string | undefined): Promise<ZoneChoi
     ctx.drawImage(img, 0, 0, w, h);
     const { data } = ctx.getImageData(0, 0, w, h);
 
+    const textColorOn = (s: Stat) => (s.mean > 0.62 && s.variance < 0.02 ? DARK_TEXT : LIGHT_TEXT);
+    if (reserved) {
+      const { lado } = reserved, side = lado === 'esquerda' ? 'left' as const : lado === 'direita' ? 'right' as const : undefined;
+      const s = side ? bandStat(data, w, Math.floor(h * 0.15), Math.floor(h * 0.8), side === 'left' ? 0 : Math.floor(w * 0.52), side === 'left' ? Math.floor(w * 0.48) : w)
+        : lado === 'topo' ? bandStat(data, w, 0, Math.floor(h * 0.36)) : bandStat(data, w, Math.floor(h * 0.6), h);
+      if (s.variance < 0.03) {
+        const zone: TextZone = lado === 'topo' ? 'top' : 'bottom';
+        const choice: ZoneChoice = { zone, textColor: textColorOn(s), overlay: zone, ...(side ? { side } : {}), ...(!side && reserved.alinhar === 'centro' ? { align: 'center' as const } : {}) };
+        _cache.set(key, choice);
+        return choice;
+      }
+    }
+
     const third = Math.floor(h / 3);
     const top = bandStat(data, w, 0, third);
     const bottom = bandStat(data, w, h - third, h);
@@ -77,9 +95,8 @@ export async function analyzeTextZone(url: string | undefined): Promise<ZoneChoi
     const chosen = zone === 'top' ? top : bottom;
     // Depois do véu de legibilidade a zona escurece; então texto claro quase
     // sempre. Só usa texto escuro quando a zona é REALMENTE clara e uniforme.
-    const textColor = chosen.mean > 0.62 && chosen.variance < 0.02 ? DARK_TEXT : LIGHT_TEXT;
-    const choice: ZoneChoice = { zone, textColor, overlay: zone };
-    _cache.set(url, choice);
+    const choice: ZoneChoice = { zone, textColor: textColorOn(chosen), overlay: zone };
+    _cache.set(key, choice);
     return choice;
   } catch {
     return fallback;
@@ -87,6 +104,6 @@ export async function analyzeTextZone(url: string | undefined): Promise<ZoneChoi
 }
 
 export function clearZoneCache(url?: string): void {
-  if (url) _cache.delete(url);
+  if (url) { for (const k of _cache.keys()) if (k.startsWith(`${url}|`)) _cache.delete(k); }
   else _cache.clear();
 }

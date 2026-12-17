@@ -120,7 +120,7 @@ async function updatePost(id: string, patch: Record<string, unknown>): Promise<v
   await fetch(`${SUPABASE_URL}/rest/v1/user_posts?id=eq.${id}`, { method: 'PATCH', headers: { ...svcHeaders(), Prefer: 'return=minimal' }, body: JSON.stringify(patch) });
 }
 
-const AI_IMAGE = (variant?: string | null) => variant === 'M01-D' || variant === 'M01-E' || (variant?.startsWith('M02-') ?? false);
+const AI_IMAGE = (variant?: string | null) => variant === 'M01-D' || variant === 'M01-E' || /^M0[25]-/.test(variant ?? '');
 
 // ============================================================================
 // LINKEDIN / INSTAGRAM (imagem única e Reel) — chamadas decisivas marcadas

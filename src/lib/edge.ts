@@ -56,7 +56,8 @@ export interface HiveSeed {
   subtitle: string | null;
   poles: { a?: string; b?: string } | null;
   diagram?: unknown; // diagrama já escrito para a peça; vale quando o modelo continua o mesmo
-  image_scene_hint: string;
+  image_scene_hint: string;  // M05: cena já criada, quando a imagem é mantida
+  scene_note?: string;       // M03 e M05: pedido do produtor para a nova imagem
   human_presence_adds_meaning: boolean;
   mode_reason: string;
   variant_reason: string;
@@ -750,7 +751,7 @@ export const edge = {
       mode: string; variant: string; variant_confidence: number;
       highlight: { target: string; reason: string } | null;
       subtitle?: string | null;
-      diagram?: import('@/lib/hive/composeM03').DiagramContent | null;
+      diagram?: import('@/lib/hive/composeM03').ComposeM03Input['diagram'];
       human_presence_adds_meaning?: boolean;
       manifestations?: Record<string, number>;
       brand: Record<string, unknown>;
@@ -762,7 +763,7 @@ export const edge = {
       } | null;
       image_generation?: {
         needed: boolean; prompt: string; forbid?: string[];
-        must_have?: Record<string, unknown>; scene_hint?: string;
+        must_have?: Record<string, unknown>; scene_hint?: string; text_area?: import('@/lib/hive/imageZone').TextArea;
       } | null;
       explanation: Record<string, unknown>;
       text_check: { chars: number; limit: number; needs_editorial_review: boolean };

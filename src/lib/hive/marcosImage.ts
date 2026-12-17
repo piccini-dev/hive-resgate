@@ -92,6 +92,28 @@ export async function ensureM01Asset(kind: 'photo' | 'texture', postId: string, 
     prompt = `Textura orgânica sutil e elegante: ${scene}. Baixo contraste, luz suave, fundo predominantemente claro/creme, muito espaço negativo. Sem texto, sem logo.`;
   }
   if (context?.trim()) prompt += ` Contexto editorial e pedido do produtor (represente a ideia com uma cena nova, sem reproduzir fotos da biblioteca): ${context}`;
+  const img = await paint(prompt);
+  if (!img) return null;
+  await saveDesignAsset({
+    kind, title: `${kind === 'photo' ? 'Campo' : 'Matéria'} — gerada`, url: img.url, storage_path: img.path,
+    mime_type: img.mime, width: img.width, height: img.height, origin: 'generated',
+    semantic: kind === 'photo'
+      ? { natureza: true, profundidade: 'alta', espaco_texto: 'baixo', generated: true, model: img.model }
+      : { organico: true, sutil: true, generated: true, model: img.model },
+    tags: ['m01', 'gerada', img.model],
+  });
+  const asset: DesignAsset = { url: img.url, width: img.width, height: img.height };
+  _m01Cache.set(key, asset);
+  return asset;
+}
+
+// Metáfora do M05. Não entra na biblioteca: nasceu de um texto e não serve a outra peça.
+export async function paintMetaphor(prompt: string): Promise<DesignAsset | null> {
+  const img = await paint(prompt);
+  return img && { url: img.url, width: img.width, height: img.height };
+}
+
+async function paint(prompt: string): Promise<{ url: string; path: string; mime: string; width: number; height: number; model: string } | null> {
   // Rodízio de modelos (teste): alterna Nano Banana × GPT Image 2.5 no dia a dia.
   const model = nextImageModel();
   const isGpt = model.startsWith('gpt-image');
@@ -105,17 +127,7 @@ export async function ensureM01Asset(kind: 'photo' | 'texture', postId: string, 
   const dims = await imageDims(dataUrl);
   const blob = blobFromBase64(dataUrl.split(',')[1], mime);
   const { path, publicUrl } = await uploadDesignAsset(blob);
-  await saveDesignAsset({
-    kind, title: `${kind === 'photo' ? 'Campo' : 'Matéria'} — gerada`, url: publicUrl, storage_path: path,
-    mime_type: mime, width: dims.w, height: dims.h, origin: 'generated',
-    semantic: kind === 'photo'
-      ? { natureza: true, profundidade: 'alta', espaco_texto: 'baixo', generated: true, model }
-      : { organico: true, sutil: true, generated: true, model },
-    tags: ['m01', 'gerada', model],
-  });
-  const asset: DesignAsset = { url: publicUrl, width: dims.w, height: dims.h };
-  _m01Cache.set(key, asset);
-  return asset;
+  return { url: publicUrl, path, mime, width: dims.w, height: dims.h, model };
 }
 
 export function clearM01AssetCache(postId: string): void {

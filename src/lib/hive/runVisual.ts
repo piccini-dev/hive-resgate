@@ -1,5 +1,5 @@
 // Orquestrador da Hive (Etapa 3, ponta a ponta) para UM post:
-//   texto aprovado -> hive-decide (manifestação M01/M02 + variante + destaque
+//   texto aprovado -> hive-decide (manifestação + variante + destaque
 //   + imagem na hierarquia) -> compositor (M01 gráfico/textura, M02 foto do
 //   Marcos) -> render Fabric -> upload -> devolve slide + imagem + decisão.
 //
@@ -11,11 +11,11 @@
 import { edge, type HiveSeed } from '@/lib/edge';
 import { loadHiveDesign } from './loadDesign';
 import { composeM01, pickM01BgUrl, type ComposedSlide } from './composeM01';
-import { analyzeTextZone, clearZoneCache } from './imageZone';
+import { analyzeTextZone, clearZoneCache, type TextArea } from './imageZone';
 import { composeM02 } from './composeM02';
 import { composeM03 } from './composeM03';
 import { arrangementFor, varyRecipe, type Arrangement } from './vary';
-import { ensureM01Asset, clearM01AssetCache } from './marcosImage';
+import { ensureM01Asset, clearM01AssetCache, paintMetaphor } from './marcosImage';
 import { generateMarcosPhoto, TEXT_SPACE_TO_PLACE } from './marcosPhoto';
 import { imageDims, listMarcosPhotos } from './assetLib';
 import { generationUnavailable, leastUsedPhoto, photoUsage, requireNewImage } from './imagePolicy';
@@ -72,13 +72,23 @@ export async function generateHiveImage(params: {
   // 1) Decisão (a IA lê as regras da base e escolhe manifestação/variante/destaque
   //    + a imagem na hierarquia: foto real do Marcos primeiro, gerar só se preciso).
   //    Com seed, executa a variante fixa (sem re-decidir).
+  // M05 com a imagem mantida (texto ajustado, nova renderização): a Hive não cria outra metáfora.
+  const before = params.previousDecision as { variant?: string; image_ref?: string | null; image_generation?: { scene_hint?: string; text_area?: TextArea } | null; arrangement?: Arrangement | null } | null | undefined;
+  const sceneKept = params.seed?.variant.startsWith('M05-') && !params.forceBg && !params.photoAdjust
+    ? params.keepAsset?.url ?? (before?.variant === params.seed.variant ? before?.image_ref : null) ?? null : null;
+  const seed = params.seed?.variant.startsWith('M05-')
+    ? { ...params.seed, image_scene_hint: sceneKept ? before?.image_generation?.scene_hint || 'imagem mantida' : '', scene_note: params.photoAdjust }
+    // M03: o desenho continua ao ajustar a frase; com pedido, a Hive parte dele; sem pedido ou em outro modelo, cria outro.
+    : params.seed?.variant.startsWith('M03-')
+    ? { ...params.seed, scene_note: params.photoAdjust, ...((params.forceBg && !params.photoAdjust) || (before?.variant && before.variant !== params.seed.variant) ? { diagram: null } : {}) }
+    : params.seed;
   const { decision: proposedDecision } = await edge.hiveDecide({
     text,
     platform: params.platform,
     editorial_slug: params.editorialSlug,
     target_avatar: params.targetAvatar,
     post_id: params.postId,
-    seed: params.seed,
+    seed,
     persist: params.persistDecision !== false,
   });
 
@@ -99,8 +109,8 @@ export async function generateHiveImage(params: {
   if (recipe.manifestacao_id === 'M03') {
     decision.asset = null; (decision as Record<string,unknown>).image_ref = null;
     slide = composeM03({
-      recipe, colors: design.colors, spiralUrl: design.spiralUrl,
-      text, highlight, canvas, diagram: decision.diagram ?? null,
+      colors: design.colors, spiralUrl: design.spiralUrl,
+      text, highlight, canvas, diagram: decision.diagram,
     });
   } else if (recipe.manifestacao_id === 'M02') {
     // MOTOR FOTOGRÁFICO DO MARCOS (docs/fotografia/01–06): estilo F01–F04,
@@ -162,14 +172,23 @@ export async function generateHiveImage(params: {
     (decision as Record<string, unknown>).asset = { ...asset, ...photoMeta };
     (decision as Record<string, unknown>).image_ref = asset.url;
   } else {
+    // M05 (metáfora) usa o mesmo compositor de frase sobre imagem.
     // M01-D (Campo) e M01-E (Matéria) têm fundo de IA: se a biblioteca não tem
     // asset, gera um agora (senão fica placeholder). Demais M01 = sem imagem.
     // forceBg = "Regenerar fundo": ignora o pool e gera um novo do zero.
     decision.asset = null;
     let assets = design.assets;
-    const isD = recipe.id === 'M01-D', isE = recipe.id === 'M01-E';
+    const isD = recipe.id === 'M01-D', isE = recipe.id === 'M01-E', isScene = recipe.manifestacao_id === 'M05';
     const keepBg = params.keepAsset?.kind === 'bg' && !params.forceBg ? params.keepAsset : null;
-    if (keepBg && (isD || isE)) {
+    if (isScene) {
+      // Metáfora da peça: a mesma imagem quando mantida; senão, a cena que a Hive acabou de escrever.
+      const prompt = decision.image_generation?.prompt;
+      if (!sceneKept && !prompt) throw new Error('A Hive não conseguiu criar a metáfora visual deste texto. Tente de novo ou escolha outro modelo.');
+      const a = sceneKept ? { url: sceneKept, ...await imageDims(sceneKept).then((d) => ({ width: d.w, height: d.h })) } : await paintMetaphor(prompt!);
+      if (!sceneKept) requireNewImage(a?.url, before?.image_ref);
+      else if (decision.image_generation) decision.image_generation.text_area = before?.image_generation?.text_area;
+      assets = { photos: [a!], textures: [] };
+    } else if (keepBg && (isD || isE)) {
       // Preservação: o MESMO fundo, independentemente do texto.
       const dims = await imageDims(keepBg.url);
       const a = { url: keepBg.url, width: keepBg.width ?? dims.w, height: keepBg.height ?? dims.h };
@@ -188,12 +207,11 @@ export async function generateHiveImage(params: {
     }
     // Posicionamento pós-imagem (D/E): leva o texto pra zona de espaço negativo.
     const bgUrl = pickM01BgUrl(recipe, assets, text);
-    if ((isD || isE) && !bgUrl) throw new Error('Não foi possível preparar o fundo deste modelo. Tente gerar outra imagem ou escolha um formato sem fundo.');
+    if ((isD || isE || isScene) && !bgUrl) throw new Error('Não foi possível preparar o fundo deste modelo. Tente gerar outra imagem ou escolha um formato sem fundo.');
     (decision as Record<string, unknown>).image_ref = bgUrl ?? null;
-    const layout = bgUrl ? await analyzeTextZone(bgUrl) : null;
+    const layout = bgUrl ? await analyzeTextZone(bgUrl, isScene && canvas.h / canvas.w < 1.5 ? decision.image_generation?.text_area : undefined) : null;
     // A receita é ponto de partida: cada peça ganha a sua variação. Refazer a mesma peça no mesmo
     // modelo mantém o desenho (inclusive o das peças anteriores à variação); a forma travada não varia.
-    const before = params.previousDecision as { variant?: string; arrangement?: Arrangement | null } | null | undefined;
     const arrangement = (decision as { lock_reason?: string }).lock_reason ? null
       : before?.variant === recipe.id ? before.arrangement ?? null
       // Trocar de modelo é escolha de quem revisa: sai como na miniatura, sem sorteio.
