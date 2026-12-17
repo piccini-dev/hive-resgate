@@ -20,7 +20,7 @@ const ICONS: Record<PieceAction, typeof PenLine> = {
   adjust_text: PenLine, swap_image: ImageIcon, swap_template: LayoutTemplate, explore_visual: Wand2, other_approach: RefreshCw, vary_both: ArrowLeftRight,
 };
 const MAIN: PieceAction[] = ['adjust_text', 'swap_image', 'swap_template', 'explore_visual', 'other_approach'];
-const KIND_LABEL = { none: 'sem imagem', bg: 'com fundo', photo: 'com foto' } as const;
+const KIND_LABEL = { none: 'sem imagem', bg: 'com fundo', photo: 'com foto', diagram: 'infográfico', scene: 'metáfora visual' } as const;
 
 export interface ExternalRequest { action: PieceAction; instruction?: string; nonce: number }
 

@@ -5,6 +5,8 @@ import {loginAs} from './helpers/tenant';
 import {e2eUser} from './helpers/env';
 import {mockEdge,mockProduction} from './helpers/mocks';
 import {legacyDiagram} from './helpers/diagram-fixture';
+import {DRAWINGS} from './helpers/drawing-fixture';
+import {readDrawing} from '../supabase/functions/_shared/diagram-drawing';
 import {partFields,revisionText} from '../src/lib/sequence/assistedRevision';
 import type {PostUnit,UserPost} from '../src/types';
 
@@ -104,6 +106,50 @@ test.describe('F31 · revisão compacta e regras visuais',()=>{
     await page.getByTestId('action-swap_image').click();await page.getByRole('textbox',{name:'O que mudar na imagem (opcional)'}).fill('Recrie uma cena ligada ao contexto. Não repita a foto da biblioteca.');
     await page.getByTestId('generate-proposal').click();await expect(page.getByText(/Ainda não há estilo fotográfico aprovado/)).toBeVisible({timeout:60000});
     await expect(page.getByTestId('candidate-apply')).toHaveCount(0);expect((await sql<UserPost>(`select * from user_posts where id='${f.pid}'`))[0]).toEqual(before);
+  });
+
+  test('trocar para a metáfora visual cria a imagem da peça, preserva o texto e espera a aprovação da imagem',async({page})=>{
+    const f=await setup(page,'image'),decides:Record<string,unknown>[]=[],images:Record<string,unknown>[]=[];
+    await mockEdge(page,'hive-decide',b=>{const seed=b.seed as {variant:string;image_scene_hint?:string};
+      return {success:true,model_used:'mock',decision:{mode:'M05',variant:seed.variant,highlight:null,subtitle:null,asset:null,diagram:null,
+        image_generation:seed.image_scene_hint?null:{needed:true,prompt:'Cena E2E da metáfora',scene_hint:'Duas mesas e uma toalha'},explanation:{}}};},decides);
+    await mockEdge(page,'generate-image-ai',()=>({success:true,image_base64:PIXEL.split(',')[1],mime_type:'image/png'}),images);
+    await open(page,f.url);await page.getByTestId('action-swap_template').click();
+    const option=page.locator('[data-testid="template-option"][data-template="M05-A"]');
+    await expect(option).toContainText('Metáfora visual');await option.click();
+    await page.getByTestId('candidate-apply').click({timeout:60000});
+    await expect.poll(async()=>(await sql<{v:string}>(`select visual_decision->>'variant' v from user_posts where id='${f.pid}'`))[0].v,{timeout:60000}).toBe('M05-A');
+    const [p]=await sql<UserPost&{gate:string}>(`select *,public.piece_readiness(id,'approve_piece')::text gate from user_posts where id='${f.pid}'`);
+    expect(images).toHaveLength(1);expect(images[0].prompt).toBe('Cena E2E da metáfora');
+    expect(p.caption).toBe(f.caption);expect(p.carousel_text?.quote).toBe('Título do diagrama');
+    expect((p.visual_decision as {image_ref?:string}).image_ref).toBeTruthy();expect(p.metadata?.bg_approved).not.toBe(true);
+    expect(p.gate).toContain('imagem_ia');
+    // Mudar só a frase depois mantém a mesma metáfora: nenhuma imagem nova.
+    await page.getByTestId('action-adjust_text').click();await page.getByRole('button',{name:'Frase da imagem',exact:true}).click();
+    await page.getByRole('button',{name:'Editar eu mesmo'}).click();await page.getByLabel('Novo texto').fill('Frase ajustada à mão');
+    await page.getByTestId('generate-proposal').click();await page.getByTestId('candidate-apply').click({timeout:60000});
+    await expect.poll(async()=>(await sql<{q:string}>(`select carousel_text->>'quote' q from user_posts where id='${f.pid}'`))[0].q,{timeout:60000}).toBe('Frase ajustada à mão');
+    expect(images).toHaveLength(1);
+    expect((await sql<{r:string}>(`select visual_decision->>'image_ref' r from user_posts where id='${f.pid}'`))[0].r).toBe((p.visual_decision as {image_ref?:string}).image_ref);
+  });
+
+  test('trocar para infográfico compõe o desenho que a Hive criou para o texto; pedir outro não reaproveita o atual',async({page})=>{
+    const f=await setup(page,'image'),decides:Record<string,unknown>[]=[],title='Título do diagrama';
+    const drawn=DRAWINGS.slice(0,2).map(d=>readDrawing(d.raw,title)!.drawing);
+    await mockEdge(page,'hive-decide',b=>({success:true,model_used:'mock',decision:{mode:'M03',variant:(b.seed as {variant:string}).variant,highlight:null,subtitle:null,asset:null,image_generation:null,
+      diagram:drawn[Math.min(decides.length,2)-1]??drawn[0],explanation:{}}}),decides);
+    const label=async()=>JSON.stringify((await sql<UserPost>(`select * from user_posts where id='${f.pid}'`))[0].carousel_fabric_json);
+    await open(page,f.url);await page.getByTestId('action-swap_template').click();
+    const option=page.locator('[data-testid="template-option"][data-template="M03-D"]');
+    await expect(option).toContainText('Criado a partir do seu texto');await option.click();
+    await page.getByTestId('candidate-apply').click({timeout:60000});
+    await expect.poll(label,{timeout:60000}).toContain('Iniciativa do time');
+    await page.getByTestId('action-swap_image').click();await page.getByTestId('generate-proposal').click();
+    await page.getByTestId('candidate-apply').click({timeout:60000});
+    await expect.poll(label,{timeout:60000}).toContain('Acordos claros');
+    expect((decides.at(-1)!.seed as {diagram?:unknown}).diagram).toBeNull();
+    const [p]=await sql<UserPost>(`select * from user_posts where id='${f.pid}'`);
+    expect(p.caption).toBe(f.caption);expect(p.carousel_text?.quote).toBe(title);
   });
 
   test('Templates permite escolher referência apenas sem apagar os outros metadados da foto',async({page})=>{

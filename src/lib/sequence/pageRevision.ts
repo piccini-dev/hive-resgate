@@ -74,8 +74,10 @@ export function revisePagePart(value: object, req: {
   if (elements.some(e => roots.includes(e.path[0]) && !e.diagram)) throw new Error('O diagrama está agrupado com conteúdo preservado. Desagrupe na arte antes de mudar a representação.');
   const main = source.objects.filter(o => mainNames.has(o.name ?? ''));
   const footer = source.objects.filter(o => ['signature', 'bee-spiral'].includes(o.name ?? ''));
-  const top = Math.max(req.height * .33, ...main.map(o => { const b = nodeBox(o); return b.top + b.height + 48; }));
-  const bottom = Math.min(req.height * .84, ...footer.map(o => nodeBox(o).top - 40));
+  // Título embaixo (composição livre do M03): o espaço livre fica acima dele.
+  const low = main.length > 0 && main.every(o => nodeBox(o).top > req.height * .5);
+  const top = low ? req.height * .08 : Math.max(req.height * .33, ...main.map(o => { const b = nodeBox(o); return b.top + b.height + 48; }));
+  const bottom = Math.min(low ? Math.min(...main.map(o => nodeBox(o).top)) - 48 : req.height * .84, ...footer.map(o => nodeBox(o).top - 40));
   const ink = String(main[0]?.fill ?? '#1C2E4A'), width = 908, left = 86;
   const parts = req.representation === 'text' ? [content] : content.split('\n').map(s => s.trim()).filter(Boolean);
   if (parts.length > 12 || bottom - top < 180) throw new Error('O conteúdo não cabe nessa área. Reduza os blocos ou ajuste a arte.');

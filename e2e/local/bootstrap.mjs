@@ -191,6 +191,10 @@ async function main() {
     for (const folder of ['migrations','rollback','migrations']) {
       await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261216000010_opportunities.sql'),'utf8'));
     }
+    // M05: aplica, desfaz e reaplica; a troca pontual nas três funções precisa existir no fim.
+    for (const folder of ['migrations','rollback','migrations']) await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261217000001_m05_invisivel_revelado.sql'),'utf8'));
+    const m05=(await db.query("SELECT (SELECT count(*)::int FROM design_variacoes WHERE manifestacao_id='M05' AND status='frozen' AND ativo) recipes,(SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('approve_cycle_production','piece_readiness','approve_piece') AND prosrc LIKE '%M05%') rules")).rows[0];
+    if(m05.recipes!==3||m05.rules!==3)throw Error('M05 incompleta: '+JSON.stringify(m05));
     const contender=new pg.Client({connectionString:database.href});
     await contender.connect();
     try {

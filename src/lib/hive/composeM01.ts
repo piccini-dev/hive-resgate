@@ -10,6 +10,7 @@
 // NÃO altera o texto (EDITORIAL_LOCKED). Só decide a forma.
 
 import { layoutText } from '@/lib/templates/layout';
+import { DARK_TEXT } from './imageZone';
 
 const SPIRAL_NATIVE = 1080;       // bee-spiral.png é 1080x1080
 const FONT_FAMILY = 'Playfair Display';
@@ -41,7 +42,8 @@ export interface ComposeInput {
   // Posicionamento decidido APÓS ver a imagem (M01-D/E): a frase vai pra zona de
   // maior espaço negativo (top/bottom) com a cor de melhor contraste, e o véu de
   // legibilidade escurece essa mesma zona. Ver imageZone.analyzeTextZone.
-  layout?: { zone: 'top' | 'bottom'; textColor?: string } | null;
+  // `side` e `align` (M05): a cena reservou uma coluna lateral ou pede o texto centrado.
+  layout?: { zone: 'top' | 'bottom'; textColor?: string; side?: 'left' | 'right'; align?: 'center' } | null;
 }
 
 // Escolhe um asset do pool de forma determinística pelo texto (varia por post,
@@ -161,15 +163,20 @@ export function composeM01(input: ComposeInput): ComposedSlide {
       // O degradê escurece a ZONA do texto (decidida após a imagem). Se o texto
       // foi pro topo, escurece o topo; senão, a base (default histórico).
       const darkenTop = layout?.zone === 'top';
-      const stops = darkenTop
-        ? [{ offset: 0, color: 'rgba(11,17,30,0.72)' }, { offset: 0.6, color: 'rgba(11,17,30,0)' }]
-        : [{ offset: 0.4, color: 'rgba(11,17,30,0)' }, { offset: 1, color: 'rgba(11,17,30,0.72)' }];
+      // Texto escuro sobre zona clara: o véu é claro. Escurecer ali apagava a frase.
+      const veil = layout?.textColor === DARK_TEXT ? '239,232,219' : '11,17,30';
+      const side = layout?.side;
+      const stops = side
+        ? [{ offset: 0, color: `rgba(${veil},0.6)` }, { offset: 0.65, color: `rgba(${veil},0)` }]
+        : darkenTop
+        ? [{ offset: 0, color: `rgba(${veil},0.72)` }, { offset: 0.6, color: `rgba(${veil},0)` }]
+        : [{ offset: 0.4, color: `rgba(${veil},0)` }, { offset: 1, color: `rgba(${veil},0.72)` }];
       objects.push({
         type: 'Rect', version: '6.0.0',
         left: 0, top: 0, width: W, height: H,
         fill: {
           type: 'linear',
-          coords: { x1: 0, y1: 0, x2: 0, y2: H },
+          coords: side ? { x1: side === 'left' ? 0 : W, y1: 0, x2: side === 'left' ? W : 0, y2: 0 } : { x1: 0, y1: 0, x2: 0, y2: H },
           colorStops: stops,
         },
         selectable: false, name: 'overlay',
@@ -216,8 +223,9 @@ export function composeM01(input: ComposeInput): ComposedSlide {
     }
 
     if (layer.role === 'headline') {
-      const boxW = Math.round(pctW(g.w ?? 64));
-      const align = String(g.align ?? 'center');
+      const side = layout?.side;
+      const boxW = Math.round(pctW(side ? 41 : g.w ?? 64));
+      const align = layout?.align ?? String(g.align ?? 'center');
       // Cor decidida pós-imagem (contraste com a zona) tem prioridade sobre o token.
       const fill = layout?.textColor
         ?? resolveColor(colors, (layer.source as Record<string, unknown>)?.token_color as string | undefined, '#1C2E4A');
@@ -226,7 +234,7 @@ export function composeM01(input: ComposeInput): ComposedSlide {
       // fonte mais alto evita texto minúsculo.
       const { fontSize, lines } = layoutText(text, {
         textWidth: boxW,
-        maxLines: num(recipe.limites?.max_linhas, 3),
+        maxLines: side ? 5 : num(recipe.limites?.max_linhas, 3),
         maxFontSize: Math.round(W * 0.085),
         minFontSize: Math.round(W * 0.042),
         fontFamily: FONT_FAMILY,
@@ -243,14 +251,14 @@ export function composeM01(input: ComposeInput): ComposedSlide {
       const textHeight = lines.length * fontSize * LINE_HEIGHT;
       // Posicionamento pós-imagem (D/E): a frase vai pra zona de espaço negativo
       // decidida após ver o fundo. Sem layout, mantém o cy desenhado no recipe.
-      const cy = layout
+      const cy = side ? pctH(44) : layout
         ? (layout.zone === 'top' ? pctH(26) : pctH(68))
         : pctH(g.cy ?? 43);
       const minTop = pctH(8), maxBottom = spiralTop - pctH(4);
       if (textHeight > maxBottom - minTop) throw new Error('Este texto não cabe com leitura confortável neste modelo. Encurte a frase ou escolha outro formato.');
       const top = Math.round(Math.max(minTop, Math.min(cy - textHeight / 2, maxBottom - textHeight)));
       headlineBottom = top + textHeight; // ancora a linha estrutural (ver 'linha')
-      const left = align === 'center' ? Math.round((W - boxW) / 2) : Math.round(pctW(g.x ?? 9));
+      const left = align === 'center' ? Math.round((W - boxW) / 2) : Math.round(pctW(side === 'right' ? 52 : side ? 7 : g.x ?? 9));
       const styles = highlight?.target ? highlightStyles(lines, highlight.target, laranja) : {};
       objects.push({
         type: 'Textbox', version: '6.0.0',

@@ -5,7 +5,7 @@
 import { db } from '@/lib/db';
 import { edge, type HiveSeed } from '@/lib/edge';
 import { generateHiveImage } from '@/lib/hive/runVisual';
-import { imageKind, seedFromDecision } from '@/lib/campaign/produce';
+import { imageKind, keepsImage, madeForPiece, seedFromDecision } from '@/lib/campaign/produce';
 import type { UserPost } from '@/types';
 import { runScheduleCommand } from '@/lib/scheduling';
 
@@ -72,9 +72,11 @@ export function availability(p: UserPost, action: PieceAction): { ok: boolean; r
 // Compatibilidade de template com o recurso atual (o impacto é mostrado ANTES de aplicar).
 export function templateImpact(current: string | null, target: string): { compatible: boolean; impact: string | null } {
   const a = imageKind(current), b = imageKind(target);
-  if (a === b) return { compatible: true, impact: null };
+  if (keepsImage(current, target)) return { compatible: true, impact: null };
+  if (madeForPiece(target)) return { compatible: false, impact: `A Hive cria ${b === 'scene' ? 'uma metáfora visual' : 'um infográfico'} a partir do seu texto${a === 'none' ? '.' : ': a imagem atual será trocada.'}` };
   if (a === 'none') return { compatible: false, impact: b === 'photo' ? 'Este template usa foto: a peça vai ganhar uma foto nova.' : 'Este template usa imagem de fundo: a peça vai ganhar um fundo novo.' };
   if (b === 'none') return { compatible: false, impact: 'Este template não usa imagem: a imagem atual sai da peça.' };
+  if (madeForPiece(current)) return { compatible: false, impact: `A imagem criada para esta peça será trocada por ${b === 'photo' ? 'uma foto' : 'um fundo'}.` };
   return { compatible: false, impact: a === 'photo' ? 'Este template usa fundo, não foto: a foto atual será trocada por um fundo.' : 'Este template usa foto: o fundo atual será trocado por uma foto.' };
 }
 

@@ -1,5 +1,5 @@
 // Portão de aprovação da IMAGEM DE IA: M01-D (Campo) e M01-E (Matéria) usam
-// fundo de IA; TODO M02 (Rosto + Pensamento) usa uma CENA gerada por IA. Regra:
+// fundo de IA; TODO M02 (Rosto + Pensamento) usa uma CENA gerada por IA, e a M05 uma metáfora criada por IA. Regra:
 // o humano precisa APROVAR (ou regenerar) essa imagem ANTES de mandar o post pra
 // Stand-by/Publicar. É separado da aprovação geral (image_approved), que hoje é
 // auto-satisfeita ao exportar — este aqui NÃO é auto: exige um ato explícito.
@@ -8,7 +8,7 @@
 
 export function variantUsesAiBg(variant?: string | null): boolean {
   if (!variant) return false;
-  return variant === 'M01-D' || variant === 'M01-E' || variant.startsWith('M02-');
+  return variant === 'M01-D' || variant === 'M01-E' || /^M0[25]-/.test(variant);
 }
 
 // true quando o post usa fundo de IA e esse fundo ainda NÃO foi aprovado.

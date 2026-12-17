@@ -1,5 +1,5 @@
 import type { Content, FormatCapability, PieceFormat, PiecePlan, UserPost } from '@/types';
-export type TemplateFamily = 'M01' | 'M02' | 'M03';
+export type TemplateFamily = 'M01' | 'M02' | 'M03' | 'M05';
 export interface ProductionItem {
   content_id: string; platform: 'instagram' | 'linkedin'; format: PieceFormat; approach: string; purpose: string;
   architecture: string | null; template_family: TemplateFamily; editorial_slug: string;
@@ -7,7 +7,7 @@ export interface ProductionItem {
 }
 export interface ProductionProposal { summary: string; items: ProductionItem[] }
 // These labels describe the existing compositors/recipes, rather than renamed registry headings.
-export const FAMILY_LABELS: Record<TemplateFamily, string> = { M01: 'M01 · Texto e atmosfera', M02: 'M02 · Presença e fotografia', M03: 'M03 · Relações e mapas conceituais' };
+export const FAMILY_LABELS: Record<TemplateFamily, string> = { M01: 'M01 · Texto e atmosfera', M02: 'M02 · Presença e fotografia', M03: 'M03 · Relações e mapas conceituais', M05: 'M05 · Metáfora visual' };
 // available (mãe → ids de material livre) só no fluxo do estoque; sem ele, o material não é exigido.
 export function productionProblems(items: ProductionItem[], bases: Content[], caps: FormatCapability[], families: string[], editorials: string[], available?: Map<string, string[]>): string[] {
   const errors: string[] = [];

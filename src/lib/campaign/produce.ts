@@ -17,6 +17,7 @@ import { cycleApi } from '@/lib/campaignApi';
 import { needsEditorialRebrief } from './production-plan';
 import { getPhotoGeneration, reviewMarcosPhoto } from '@/lib/hive/marcosPhoto';
 import type { AiVariation, CampaignCycle, Content, Idea, IdeaChannel, PiecePlan, PostUnit, SocialAccount, UserPost } from '@/types';
+import { variantUsesAiBg } from '@/lib/hive/bgGate';
 import { sequenceVisualTodo } from '@/lib/sequence/visual-state';
 
 export async function loadProductionVisuals(pieces: UserPost[], plans: PiecePlan[], batch?: string) {
@@ -27,15 +28,15 @@ export async function loadProductionVisuals(pieces: UserPost[], plans: PiecePlan
   return { units, todo:sequenceVisualTodo(pieces,plans,units,batch) };
 }
 
-export const AI_IMAGE_VARIANT = (v?: string) => v === 'M01-D' || v === 'M01-E' || (v?.startsWith('M02-') ?? false);
+export const AI_IMAGE_VARIANT = variantUsesAiBg;
 
 // Mesmo template da decisão atual (re-render sem 2ª IA) — igual ao PostEditor.runHive.
 export function seedFromDecision(vd: unknown): HiveSeed | undefined {
-  const d = vd as { variant?: string; highlight?: HiveSeed['highlight']; subtitle?: string | null; diagram?: {poleA?:string;poleB?:string} | null } | null | undefined;
+  const d = vd as { variant?: string; highlight?: HiveSeed['highlight']; subtitle?: string | null; diagram?: unknown } | null | undefined;
   if (!d?.variant) return undefined;
   return {
     variant: d.variant, manifestation: d.variant.split('-')[0], highlight: d.highlight ?? null, subtitle: d.subtitle ?? null,
-    poles: d.diagram ? {a:d.diagram.poleA,b:d.diagram.poleB} : null, diagram: d.diagram ?? null, image_scene_hint: '', human_presence_adds_meaning: d.variant.startsWith('M02-'), mode_reason: '', variant_reason: 're-render mesmo template',
+    poles: null, diagram: d.diagram ?? null, image_scene_hint: '', human_presence_adds_meaning: d.variant.startsWith('M02-'), mode_reason: '', variant_reason: 're-render mesmo template',
   };
 }
 
@@ -312,22 +313,29 @@ export async function finishProduction(cycle: CampaignCycle): Promise<CampaignCy
 
 // ---------------- Outras opções (12B): design, imagem ou os dois — mesma frase ----------------
 export type VaryMode = 'design' | 'image' | 'both';
-const FAMILY_ORDER = ['M01-A', 'M01-B', 'M01-C', 'M01-D', 'M01-E', 'M02-A', 'M02-B', 'M02-C', 'M02-D', 'M03-A', 'M03-B', 'M03-C', 'M03-D'];
-// Que tipo de imagem cada design carrega: nenhuma, fundo (M01-D/E) ou foto do Marcos (M02).
-export function imageKind(variant?: string | null): 'none' | 'bg' | 'photo' {
+const FAMILY_ORDER = ['M01-A', 'M01-B', 'M01-C', 'M01-D', 'M01-E', 'M02-A', 'M02-B', 'M02-C', 'M02-D', 'M03-A', 'M03-B', 'M03-C', 'M03-D', 'M05-A', 'M05-B', 'M05-C'];
+// Que tipo de imagem cada design carrega: nenhuma, fundo (M01-D/E), foto do Marcos (M02), infográfico (M03) ou metáfora (M05).
+export function imageKind(variant?: string | null): 'none' | 'bg' | 'photo' | 'diagram' | 'scene' {
   if (!variant) return 'none';
   if (variant.startsWith('M02-')) return 'photo';
+  if (variant.startsWith('M03-')) return 'diagram';
+  if (variant.startsWith('M05-')) return 'scene';
   if (variant === 'M01-D' || variant === 'M01-E') return 'bg';
   return 'none';
 }
+
+// M03 e M05 não têm arte pronta: cada um é criado para a peça a partir de uma intenção.
+export const madeForPiece = (variant?: string | null): boolean => ['diagram', 'scene'].includes(imageKind(variant));
+// A troca de modelo aproveita a imagem atual? Nos criados para a peça, outra intenção pede outra imagem.
+export const keepsImage = (from?: string | null, to?: string | null): boolean =>
+  imageKind(from) === imageKind(to) && (!madeForPiece(to) || from === to);
 
 // Designs candidatos para uma nova opção. design = mesmo tipo de imagem (a imagem
 // atual continua servindo); both = qualquer design ainda não oferecido.
 export function variantCandidates(base: string, used: string[], mode: VaryMode): string[] {
   const pool = FAMILY_ORDER.filter((v) => v !== base && !used.includes(v));
   if (mode === 'design') {
-    const kind = imageKind(base);
-    const sameFamily = base.startsWith('M03') || base.startsWith('M04') ? [] : pool.filter((v) => imageKind(v) === kind);
+    const sameFamily = base.startsWith('M03') || base.startsWith('M04') ? [] : pool.filter((v) => keepsImage(base, v));
     return sameFamily;
   }
   if (mode === 'both') {

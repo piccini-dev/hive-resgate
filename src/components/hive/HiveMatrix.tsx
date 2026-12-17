@@ -12,7 +12,8 @@ import { supabase } from '@/lib/supabase';
 import { loadHiveDesign } from '@/lib/hive/loadDesign';
 import { composeM01 } from '@/lib/hive/composeM01';
 import { composeM02, type M02Asset } from '@/lib/hive/composeM02';
-import { composeM03 } from '@/lib/hive/composeM03';
+import { madeForPiece } from '@/lib/campaign/produce';
+import { ABOUT } from '@/components/pieces/VisualTemplateGallery';
 import { composeM04, type EventBrief } from '@/lib/hive/composeM04';
 import { listMarcosPhotos } from '@/lib/hive/assetLib';
 import { renderFabricToDataUrl } from '@/lib/templates/renderPost';
@@ -29,10 +30,6 @@ const SAMPLES: Record<string, { text: string; hl?: string; sub?: string }> = {
   'M02-B': { text: 'Liderança não é ter todas as respostas. É fazer as perguntas certas.', hl: 'perguntas certas.', sub: 'Diálogo verdadeiro gera transformação real.' },
   'M02-C': { text: 'Estratégia é escolher o que não fazer para ter liberdade no que fazer.', hl: 'liberdade', sub: 'Foco não é restrição. É o caminho da ampliação.' },
   'M02-D': { text: 'Voltar ao essencial antes de qualquer decisão. O caminho começa quando o ruído diminui.' },
-  'M03-A': { text: 'Tudo está conectado. Nada existe isolado.', hl: 'conectado.' },
-  'M03-B': { text: 'Para compreender o todo, precisamos ver as camadas.', hl: 'camadas.' },
-  'M03-C': { text: 'Toda transformação passa por três movimentos.', hl: 'transformação' },
-  'M03-D': { text: 'As 6 dimensões sistêmicas da Bee.', hl: '6 dimensões' },
 };
 
 // O M04 é convite (dados reais do evento) — a matriz mostra com um exemplo.
@@ -69,7 +66,7 @@ export function HiveMatrix() {
 
         const out: Record<string, string> = {};
         await Promise.all(
-          design.variacoes.map(async (recipe) => {
+          design.variacoes.filter((v) => !madeForPiece(v.id)).map(async (recipe) => {
             const s = SAMPLES[recipe.id] ?? { text: 'Uma ideia. Muito silêncio.' };
             const allowHl = Boolean(recipe.limites?.destaque_permitido) && s.hl;
             const highlight = allowHl ? { target: s.hl! } : null;
@@ -83,8 +80,6 @@ export function HiveMatrix() {
               : null;
             const slide = recipe.manifestacao_id === 'M04'
               ? composeM04({ recipe, colors: design.colors, spiralUrl: design.spiralUrl, canvas: { w: 1080, h: 1350 }, event: M04_SAMPLE, asset: recipe.id === 'M04-C' ? null : mAsset })
-              : recipe.manifestacao_id === 'M03'
-              ? composeM03({ recipe, colors: design.colors, spiralUrl: design.spiralUrl, text: s.text, highlight, canvas: { w: 1080, h: 1350 }, diagram: null })
               : recipe.manifestacao_id === 'M02'
               ? composeM02({ recipe, colors: design.colors, spiralUrl: design.spiralUrl, text: s.text, subtitle: s.sub ?? null, highlight, canvas: { w: 1080, h: 1350 }, asset: varAsset })
               : composeM01({ recipe, colors: design.colors, spiralUrl: design.spiralUrl, assets: design.assets, text: s.text, highlight, canvas: { w: 1080, h: 1350 } });
@@ -141,7 +136,9 @@ export function HiveMatrix() {
               {vars.map((v) => (
                 <div key={v.id} className="space-y-1.5">
                   <div className="overflow-hidden rounded-md border border-border bg-muted/30" style={{ aspectRatio: '4 / 5' }}>
-                    {thumbs[v.id]
+                    {madeForPiece(v.id)
+                      ? <p className="flex h-full items-center justify-center p-3 text-center text-xs">{ABOUT[v.id]}</p>
+                      : thumbs[v.id]
                       ? <img src={thumbs[v.id]} alt={v.id} className="h-full w-full object-contain" />
                       : <div className="flex h-full items-center justify-center text-[11px] text-muted-foreground">—</div>}
                   </div>
@@ -149,6 +146,11 @@ export function HiveMatrix() {
                 </div>
               ))}
             </div>
+            {(mid === 'M03' || mid === 'M05') && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Sem desenho pronto: são diretrizes visuais. A Hive cria {mid === 'M03' ? 'um infográfico' : 'uma metáfora visual'} para cada texto, com a identidade da marca.
+              </p>
+            )}
             {mid === 'M02' && (
               <p className="mt-3 text-[11px] text-muted-foreground">
                 A M02 usa <b>foto real do Marcos primeiro</b> (suba em “Fotos do Marcos”); Campo e Diário podem gerar a cena quando não houver foto. Presença e Em Relação exigem foto real — não se fabrica o rosto.
