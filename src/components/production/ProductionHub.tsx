@@ -76,7 +76,7 @@ export function ProductionHub(props: Props) {
     try {
       const [b,p,c,d] = await Promise.all([stock?loadStock():baseApi.listByCycle(cycle.id,false),pieceApi.listByCycle(cycle.id),capabilities(),loadHiveDesign()]);
       setBases(b.filter(c=>c.status==='validated')); setPieces(p); setCaps(c);
-      setFamilies([...new Set(d.variacoes.map(v=>v.manifestacao_id))].filter((f):f is TemplateFamily=>['M01','M02','M03'].includes(f??'')));
+      setFamilies([...new Set(d.variacoes.map(v=>v.manifestacao_id))].filter((f):f is TemplateFamily=>f!==undefined&&f in FAMILY_LABELS));
     } catch { setFailed(true); }
   }
   useEffect(()=>{void load();},[cycle.id]); // eslint-disable-line react-hooks/exhaustive-deps

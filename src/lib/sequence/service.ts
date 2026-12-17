@@ -18,7 +18,7 @@ import { sequenceVariation } from '@/lib/hive/vary';
 import { renderFabricToDataUrl } from '@/lib/templates/renderPost';
 import { uploadAssetImage } from '@/lib/storage';
 import { MEDIA_BUCKET, supabase } from '@/lib/supabase';
-import { imageKind } from '@/lib/campaign/produce';
+import { imageKind, keepsImage } from '@/lib/campaign/produce';
 import type { CampaignCycle, Content, FormatCapability, PiecePlan, PostUnit, SequenceExport, UserPost } from '@/types';
 import { registerManualPublication } from '@/lib/approval';
 import { pageTextFromCanvas, reflowEditedPage } from './editing';
@@ -122,7 +122,7 @@ export const reopenScript = (p: UserPost) => patchPost(p.id, {
 // ---------------- produção visual ----------------
 const seedForVariant = (variant: string, decision?: Record<string, unknown>): HiveSeed => ({
   variant, manifestation: variant.split('-')[0], highlight: (decision?.highlight as HiveSeed['highlight'])??null, subtitle: (decision?.subtitle as string)??null,
-  poles: decision?.diagram ? {a:(decision.diagram as {poleA?:string}).poleA,b:(decision.diagram as {poleB?:string}).poleB}:null, diagram: decision?.diagram ?? null, image_scene_hint: '',
+  poles: null, diagram: decision?.diagram ?? null, image_scene_hint: '',
   human_presence_adds_meaning: variant.startsWith('M02-'), mode_reason: '', variant_reason: 'capa da sequência',
 });
 const needsRender = needsSequenceRender;
@@ -278,7 +278,7 @@ export async function proposeDirection(post: UserPost, units: PostUnit[], next: 
   const dir = { ...directionOf(post), ...next };
   const cover = units.find((u) => u.layout === 'cover');
   const from = cover?.assets?.variant ?? null, to = next.cover_variant ?? from;
-  const incompatible = to && from && imageKind(from) !== imageKind(to);
+  const incompatible = to && from && !keepsImage(from, to);
   const cid = crypto.randomUUID().slice(0, 8);
   const out: Array<Partial<PostUnit> & { id: string }> = [];
   let i = 0;
@@ -345,7 +345,7 @@ export async function proposePagePart(post:UserPost,unit:PostUnit,state:EditorSn
 export async function proposePageVisual(post:UserPost,units:PostUnit[],unit:PostUnit,next:{variant?:string;theme?:'claro'|'escuro';text?:{title:string;body:string};newImage?:boolean;instruction?:string}):Promise<UnitCandidate>{
   const dir={...directionOf(post),...(next.theme?{theme:next.theme}:{})};
   const from=unit.assets?.variant??null,to=next.variant??from;
-  const incompatible=!!to&&!!from&&imageKind(from)!==imageKind(to);
+  const incompatible=!!to&&!!from&&!keepsImage(from,to);
   if(next.variant&&unit.layout!=='cover')throw new Error('As famílias de capa não se aplicam a páginas de leitura. Use a edição da arte para ajustar a composição.');
   if(next.text&&!(next.text.title.trim()||next.text.body.trim()))throw new Error('A página precisa ter texto.');
   const changedText=!!next.text&&(next.text.title!==(unit.title??'')||next.text.body!==(unit.body??''));
@@ -372,7 +372,7 @@ export async function proposePagePartWithHive(post:UserPost,unit:PostUnit,state:
 
 export async function proposeWholePage(post:UserPost,units:PostUnit[],unit:PostUnit,state:EditorSnapshot,instruction:string):Promise<UnitCandidate> {
   const variant=unit.assets?.variant as string|undefined,diagram=pageElements(state.fabricJson,variant).some(e=>e.diagram&&e.text!==undefined);
-  const withImage=imageKind(variant)!=='none';
+  const withImage=!['none','diagram'].includes(imageKind(variant));
   if(diagram&&withImage)throw new Error('Esta composição combina foto e diagrama. Revise a foto e o diagrama em pedidos separados para preservar o desenho manual.');
   const req:PartRequest={variant,scope:'diagram',selected:[],texts:{},representation:'diagram',content:'',height:post.format==='story'?1920:1350};
   const fields={title:unit.title??'',body:unit.body??'',...(diagram?partFields(state.fabricJson,req):{})};

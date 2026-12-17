@@ -1,9 +1,10 @@
 // Edge function: hive-decide — o MOTOR DE DECISAO VISUAL da Hive (Etapa 3).
 //
 // Recebe um TEXTO JA APROVADO (EDITORIAL_LOCKED — nunca reescreve) e decide como
-// ele deve ganhar forma visual. Hoje decide entre DUAS manifestacoes congeladas:
+// ele deve ganhar forma visual. Manifestacoes congeladas que decide:
 //   M01 — Frase Essencial (a ideia tem forca propria; sem presenca humana)
 //   M02 — Rosto + Pensamento (a presenca humana faz parte do significado)
+//   M03 — Conceito / Lente (diagrama) e M05 — O Invisivel Revelado (metafora visual)
 // Passos:
 //   1. pontua dimensoes semanticas do texto;
 //   2. pontua CADA variacao (M01 A-E e M02 A-D) segundo as REGRAS DA BASE;
@@ -22,7 +23,8 @@
 // Saida:   { success, decision, model_used }
 
 import { contextBlock, emitterHasPhotos, resolveContext, userBrandScope } from '../_shared/context.ts';
-import { diagramPrompt, formHost, formOfDecision, formsOf, normalizeDiagram, openForms, type Diagram } from '../_shared/diagram-forms.ts';
+import { declinesDiagram, drawingPrompt, readDrawing, retryPrompt, type Drawing } from '../_shared/diagram-drawing.ts';
+import { isScene, normalizeScene, sceneImagePrompt, scenePrompt, type VisualScene } from '../_shared/visual-scene.ts';
 import {
   errorResponse,
   getUserGeminiKey,
@@ -51,9 +53,9 @@ interface HiveSeed {
   manifestation?: string;
   highlight?: { target?: string; reason?: string } | null;
   subtitle?: string | null;
-  poles?: { a?: string; b?: string } | null;
   diagram?: unknown; // diagrama já escrito para esta peça (re-render no mesmo modelo)
-  image_scene_hint?: string;
+  image_scene_hint?: string; // M05: cena já criada (a imagem é mantida, não se pensa outra)
+  scene_note?: string;       // M03 e M05: pedido do produtor para a nova imagem
   human_presence_adds_meaning?: boolean;
   mode_reason?: string;
   variant_reason?: string;
@@ -109,7 +111,7 @@ async function patchRest(path: string, body: object): Promise<void> {
   } catch (e) { console.warn('[hive-decide patch]', e); }
 }
 
-async function callGemini(apiKey: string, sys: string, usr: string) {
+async function callGemini(apiKey: string, sys: string, usr: string, maxOutputTokens = 3500) {
   let lastErr = '';
   for (const model of MODEL_CHAIN) {
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
@@ -121,7 +123,7 @@ async function callGemini(apiKey: string, sys: string, usr: string) {
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: sys }] },
               contents: [{ role: 'user', parts: [{ text: usr }] }],
-              generationConfig: { temperature: 0.4, maxOutputTokens: 3500, responseMimeType: 'application/json' },
+              generationConfig: { temperature: 0.4, maxOutputTokens, responseMimeType: 'application/json' },
             }),
           },
         );
@@ -143,38 +145,57 @@ async function callGemini(apiKey: string, sys: string, usr: string) {
   throw new Error(`Gemini falhou. Ultimo: ${lastErr}`);
 }
 
-// O diagrama nasce do conteúdo da peça: a Hive escolhe a FORMA que o raciocínio do texto tem (entre as
-// de _shared/diagram-forms.ts) e escreve os rótulos. O modelo (M03-A..D) é o estilo, não a estrutura.
-async function recentDiagramForms(userId: string): Promise<string[]> {
-  type Row = { created_at: string; variant: string | null; diagram: unknown };
-  const q = (table: string, col: string, extra = '') => fetchRest<Row[]>(
-    `/${table}?user_id=eq.${userId}${extra}&${col}->>variant=like.M03-*&select=created_at,variant:${col}->>variant,diagram:${col}->${col === 'assets' ? 'decision->' : ''}diagram&order=created_at.desc&limit=3`).catch(() => [] as Row[]);
-  const rows = [...await q('user_posts', 'visual_decision', '&status=neq.archived'), ...await q('post_units', 'assets')];
-  return rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map((r) => formOfDecision(r.variant, r.diagram)).filter(Boolean);
+// O infográfico nasce do conteúdo da peça: a Hive compõe o desenho inteiro pelas diretrizes do M03
+// (_shared/diagram-drawing.ts). As estruturas recentes entram no pedido para não virarem molde.
+async function recentStructures(userId: string): Promise<string[]> {
+  const q = (table: string, col: string) => fetchRest<Array<{ s: string | null }>>(
+    `/${table}?user_id=eq.${userId}&${col}->diagram->>estrutura=not.is.null&select=s:${col}->diagram->>estrutura&order=created_at.desc&limit=5`).catch(() => []);
+  return [...new Set([...await q('user_posts', 'visual_decision'), ...await q('post_units', 'assets->decision')].map((r) => r.s ?? ''))].filter(Boolean).slice(0, 6);
 }
-async function writeDiagram(userId: string, forms: string[], text: string, postId?: string): Promise<Diagram | null> {
-  if (!forms.length) return null;
+// A frase da arte é curta; o desenho precisa do raciocínio inteiro da peça (legenda ou roteiro).
+async function pieceContext(userId: string, text: string, postId?: string): Promise<string> {
+  const [posts, units] = postId ? await Promise.all([
+    fetchRest<Array<{ caption: string | null }>>(`/user_posts?id=eq.${postId}&user_id=eq.${userId}&select=caption`),
+    fetchRest<Array<{ title: string | null; body: string | null }>>(`/post_units?post_id=eq.${postId}&user_id=eq.${userId}&select=title,body&order=position.asc&limit=12`),
+  ]) : [[], []];
+  const context = [...units.map((u) => [u.title, u.body].filter(Boolean).join(': ')), posts[0]?.caption ?? ''].filter(Boolean).join('\n').slice(0, 5000);
+  return `FRASE DA ARTE:\n"""${text}"""\n\nCONTEXTO DA PEÇA:\n"""${context || text}"""`;
+}
+// Pede um JSON à IA. Quando a resposta não serve, pede de novo; `retry` diz o que corrigir.
+async function askJson<T>(userId: string, action: string, sys: string, usr: string, read: (raw: unknown) => T | { retry: string } | null, opts: { attempts?: number; maxTokens?: number } = {}): Promise<T | null> {
   try {
     const apiKey = await getUserGeminiKey(userId);
     if (!apiKey) return null;
-    // A frase da arte é curta; o diagrama precisa do raciocínio inteiro da peça (legenda ou roteiro).
-    const [posts, units] = postId ? await Promise.all([
-      fetchRest<Array<{ caption: string | null }>>(`/user_posts?id=eq.${postId}&user_id=eq.${userId}&select=caption`),
-      fetchRest<Array<{ title: string | null; body: string | null }>>(`/post_units?post_id=eq.${postId}&user_id=eq.${userId}&select=title,body&order=position.asc&limit=12`),
-    ]) : [[], []];
-    const context = [...units.map((u) => [u.title, u.body].filter(Boolean).join(': ')), posts[0]?.caption ?? ''].filter(Boolean).join('\n').slice(0, 5000);
-    const sys = diagramPrompt(forms);
-    const usr = `FRASE DA ARTE:\n"""${text}"""\n\nCONTEXTO DA PEÇA:\n"""${context || text}"""`;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const llm = await callGemini(apiKey, sys, usr);
-      logUsage({ userId, provider: 'gemini', product: 'text', model: llm.model_used, tokens_input: llm.usage.input, tokens_output: llm.usage.output, metadata: { fn: 'hive-decide', action: 'diagram' } });
+    let fix = '';
+    const started = Date.now();
+    // Passado 1min20 não começa outra tentativa: a função é encerrada aos 150 s.
+    for (let attempt = 0; attempt < (opts.attempts ?? 2) && Date.now() - started < 80_000; attempt++) {
+      const llm = await callGemini(apiKey, sys, [usr, fix].filter(Boolean).join('\n\n'), opts.maxTokens);
+      logUsage({ userId, provider: 'gemini', product: 'text', model: llm.model_used, tokens_input: llm.usage.input, tokens_output: llm.usage.output, metadata: { fn: 'hive-decide', action } });
       let raw: unknown = null;
       try { raw = JSON.parse(llm.text.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim()); } catch { /* tenta de novo */ }
-      const diagram = normalizeDiagram(raw, forms);
-      if (diagram) return diagram;
+      const value = read(raw);
+      if (value && typeof value === 'object' && 'retry' in value) { fix = String(value.retry); console.warn(`[hive-decide ${action}] tentativa ${attempt + 1}: ${fix.slice(-400)}`); } else if (value) return value as T;
     }
-  } catch (e) { console.warn('[hive-decide diagram]', e); }
-  return null; // sem conteúdo próprio, a arte sai com o exemplo da receita (comportamento anterior)
+  } catch (e) { console.warn(`[hive-decide ${action}]`, e); }
+  return null;
+}
+// Desenho com texto cortado, sobreposto ou fora da área volta para a IA com a lista do que corrigir.
+const writeDrawing = async (userId: string, variant: string, text: string, postId?: string, change?: { note: string; current: Drawing | null }): Promise<Drawing | 'nenhuma' | null> =>
+  askJson<Drawing | 'nenhuma'>(userId, 'diagram', drawingPrompt(variant, await recentStructures(userId)), [await pieceContext(userId, text, postId),
+    ...(change ? [change.current ? `DESENHO ATUAL, ponto de partida:\n${JSON.stringify(change.current)}` : '', `PEDIDO DO PRODUTOR PARA ESTE DESENHO (cumpra):\n"""${change.note.slice(0, 600)}"""`] : [])].filter(Boolean).join('\n\n'), (raw) => {
+    if (declinesDiagram(raw)) return 'nenhuma';
+    const r = readDrawing(raw, text);
+    return r && (r.problems.length ? { retry: retryPrompt(raw, r.problems) } : r.drawing);
+  }, { attempts: 4, maxTokens: 12000 });
+
+// Metáfora do M05: nasce da dinâmica do texto e não repete as cenas recentes (inclusive a da própria peça, ao pedir outra).
+async function writeScene(userId: string, variant: string, text: string, postId?: string, note?: string): Promise<VisualScene | null> {
+  const recent = async (table: string, col: string) => (await fetchRest<Array<{ scene: string | null }>>(
+    `/${table}?user_id=eq.${userId}&${col}->image_generation->>scene_hint=not.is.null&select=scene:${col}->image_generation->>scene_hint&order=created_at.desc&limit=8`)).map((r) => r.scene ?? '');
+  const scenes = [...new Set([...await recent('user_posts', 'visual_decision'), ...await recent('post_units', 'assets->decision')])].filter(Boolean).slice(0, 10).map((s) => s.slice(0, 220));
+  const usr = [await pieceContext(userId, text, postId), note?.trim() ? `PEDIDO DO PRODUTOR PARA ESTA IMAGEM (cumpra):\n"""${note.trim().slice(0, 600)}"""` : ''].filter(Boolean).join('\n\n');
+  return askJson(userId, 'scene', scenePrompt(variant, scenes), usr, normalizeScene);
 }
 
 // Um asset satisfaz must_have quando cada chave bate (valor pode ser "a|b").
@@ -266,7 +287,7 @@ Deno.serve(async (req: Request) => {
     const [plannedPost] = input.post_id ? await fetchRest<Array<{metadata:Record<string,unknown>}>>(`/user_posts?id=eq.${input.post_id}&user_id=eq.${userId}&select=metadata`) : [];
     const productionV2 = plannedPost?.metadata?.production_flow === 'base_v2';
     const preferredFamily = productionV2 ? String(input.seed?.variant?.split('-')[0] ?? plannedPost.metadata.template_family ?? '') : '';
-    if(productionV2 && !['M01','M02','M03'].includes(preferredFamily)) return errorResponse('A proposta não tem uma família visual disponível.',409);
+    if(productionV2 && !['M01','M02','M03','M05'].includes(preferredFamily)) return errorResponse('A proposta não tem uma família visual disponível.',409);
     if(preferredFamily && input.seed && input.seed.manifestation !== preferredFamily) input.seed = undefined;
 
     // --- TRAVA LINKEDIN: todo post do LinkedIn usa o M01 BASE (M01-A) exato. ---
@@ -274,7 +295,7 @@ Deno.serve(async (req: Request) => {
     // sem variacao, sem destaque. So o Instagram varia. Curto-circuita ANTES do
     // Gemini (deterministico e sem custo). Se um dia quiser voltar a variar,
     // basta remover este bloco.
-    if (input.platform === 'linkedin' && !productionV2) {
+    if (input.platform === 'linkedin' && !productionV2 && !isScene(input.seed?.variant)) {
       const locked = await lockedLinkedinDecision(input, text, userId);
       return jsonResponse({ success: true, decision: locked, model_used: 'locked:M01-A' });
     }
@@ -293,8 +314,10 @@ Deno.serve(async (req: Request) => {
     ]);
     if (vars.length === 0) return errorResponse('Esta marca ainda não tem sistema visual (templates) configurado — a Hive não usa o de outra marca.', 409);
     // So manifestacoes de AUTO-SELECAO entram no motor (M04 depende de dados de
-    // evento do usuario -> e acionado pela tela /hive/convite, nunca aqui).
-    const autoManis = new Set(manis.filter((m) => m.auto_select !== false || (productionV2 && m.id === 'M03')).map((m) => m.id));
+    // evento do usuario -> e acionado pela tela /hive/convite, nunca aqui). M03 e M05 entram
+    // pelo plano aprovado ou quando o produtor escolhe o modelo.
+    const autoManis = new Set(manis.filter((m) => m.auto_select !== false || (['M03', 'M05'].includes(m.id) && (productionV2 || input.seed?.variant?.startsWith(m.id)))).map((m) => m.id));
+    const plainVar = vars.find((v) => v.id === 'M01-A'); // saída quando o texto não pede diagrama
     vars = vars.filter((v) => autoManis.has(v.manifestacao_id) && (!preferredFamily || v.manifestacao_id === preferredFamily));
     if (vars.length === 0) return errorResponse('Nenhuma variacao auto-selecionavel', 409);
     const maniById: Record<string, Manifestacao> = {};
@@ -384,7 +407,6 @@ Deno.serve(async (req: Request) => {
       variants?: Record<string, { score?: number; reason?: string }>;
       highlight?: { target?: string; reason?: string } | null;
       subtitle?: string;
-      poles?: { a?: string; b?: string } | null;
       human_presence_adds_meaning?: boolean;
       image_scene_hint?: string;
       acj_note?: unknown;
@@ -415,7 +437,6 @@ Deno.serve(async (req: Request) => {
         variants: { [winner]: { score: 1, reason: seed.variant_reason ?? 'escolhida na geracao (conteudo+forma)' } },
         highlight: seed.highlight ?? null,
         subtitle: seed.subtitle ?? '',
-        poles: seed.poles ?? null,
         human_presence_adds_meaning: seed.human_presence_adds_meaning ?? seedMani === 'M02',
         image_scene_hint: seed.image_scene_hint ?? '',
         mode_reason: seed.mode_reason ?? '',
@@ -472,7 +493,6 @@ Deno.serve(async (req: Request) => {
         '  "variants": { "<id>": {"score":0.0-1.0,"reason":"<curto>"}, ... para CADA variacao listada },',
         '  "highlight": { "target": "<1-5 palavras reais do texto>", "reason": "<por que e a virada>" },',
         '  "subtitle": "<OPCIONAL e so p/ M02: frase secundaria curta (ate 60 chars), um eco aforistico do proprio pensamento — SEM fatos, nomes ou datas novos; senao \\"\\">",',
-        '  "poles": {"a":"<so p/ M03-A: 1o polo, ate 14 chars, extraido do texto>","b":"<2o polo>"} ,',
         '  "human_presence_adds_meaning": true|false,',
         '  "image_scene_hint": "<so se a variacao vencedora for M02 e precisar gerar: descreva em 1 frase uma cena plausivel e honesta, coerente com a variacao; senao \"\">",',
         '  "mode_reason": "<por que esta manifestacao/variacao>",',
@@ -504,21 +524,21 @@ Deno.serve(async (req: Request) => {
         .sort((a, b) => variantScores[b].adjusted - variantScores[a].adjusted)[0] ?? eligibleVars[0].id;
     }
 
-    // --- Diagrama (M03): a forma segue o raciocínio do texto e não repete as dos últimos diagramas ---
-    let diagram: Diagram | null = null;
+    // --- Infográfico (M03): composto para esta peça; a variação é a intenção (o que explicar), não um desenho ---
+    let diagram: Drawing | null = null;
     if (winner.startsWith('M03-')) {
-      // Modelo pedido explicitamente (seed): a forma fica dentro dele. Senão vale qualquer forma cujo modelo comporte o texto.
-      const hosts = input.seed?.variant ? [winner]
-        : eligibleVars.filter((v) => v.manifestacao_id === 'M03' && (v.id === winner || text.length <= Number(v.limites?.chars_limit ?? 150))).map((v) => v.id);
-      const allowed = formsOf(hosts);
-      diagram = normalizeDiagram(input.seed?.diagram, allowed)
-        ?? (input.seed?.poles ? normalizeDiagram({ poleA: input.seed.poles.a, poleB: input.seed.poles.b }, allowed) : null)
-        ?? await writeDiagram(userId, openForms(allowed, await recentDiagramForms(userId)), text, input.post_id);
-      const host = diagram ? formHost(diagram.form) : undefined;
-      if (host && host !== winner && hosts.includes(host)) {
-        variantScores[host] = variantScores[host] ?? { semantic: 0, adjusted: 0, reason: '' };
-        winner = host;
-      }
+      // Mesma peça e mesmo modelo: o desenho já feito continua, se o título atual ainda couber nele.
+      const kept = readDrawing(input.seed?.diagram, text);
+      const note = input.seed?.scene_note?.trim();
+      const written = !note && kept && !kept.problems.length ? kept.drawing
+        : await writeDrawing(userId, winner, text, input.post_id, note ? { note, current: kept?.drawing ?? null } : undefined);
+      if (!written) return errorResponse('A Hive não conseguiu montar o diagrama deste texto. Tente de novo ou escolha outro modelo.', 502);
+      if (written === 'nenhuma') {
+        if (input.seed?.variant || !plainVar) return errorResponse('Este texto não tem uma relação ou estrutura que peça um diagrama. Escolha um modelo de texto ou de imagem.', 422);
+        variantScores['M01-A'] = { semantic: 1, adjusted: 1, reason: 'o texto não pede diagrama; a frase se sustenta sozinha' };
+        eligibleVars.push(plainVar);
+        winner = 'M01-A';
+      } else diagram = written;
     }
 
     const winnerVar = eligibleVars.find((v) => v.id === winner)!;
@@ -562,6 +582,14 @@ Deno.serve(async (req: Request) => {
       assetType = winner === 'M01-D' ? 'photo' : winner === 'M01-E' ? 'texture' : 'graphic';
     } else if (manifestacao === 'M03') {
       assetType = 'diagram';
+    } else if (isScene(winner)) {
+      assetType = 'scene';
+      // Cena já criada e imagem mantida: não pensa outra.
+      const kept = String(input.seed?.image_scene_hint ?? '').trim();
+      const scene = kept ? null : await writeScene(userId, winner, text, input.post_id, input.seed?.scene_note);
+      if (!kept && !scene) return errorResponse('A Hive não conseguiu criar a metáfora visual deste texto. Tente de novo ou escolha outro modelo.', 502);
+      imageGeneration = { needed: true, prompt: scene ? sceneImagePrompt(scene) : '', forbid: [], must_have: {}, scene_hint: scene?.cena ?? kept, ...(scene ? { text_area: { lado: scene.respiro, alinhar: scene.alinhar } } : {}) };
+      if (scene) parsed.asset_reason = `${scene.dinamica} → ${scene.descoberta}`;
     }
 
     // --- Checagem de texto: estourou o limite? -> revisao editorial ---
@@ -583,10 +611,10 @@ Deno.serve(async (req: Request) => {
       diversity: { window: diversity.window, history, applied: withinTol.length > 1 },
       highlight,
       subtitle: manifestacao === 'M02' ? (String(parsed.subtitle ?? '').trim() || null) : null,
-      diagram: diagram ?? (winner === 'M03-A' ? { poleA: 'A', poleB: 'B' } : null),
+      diagram,
       asset_strategy: { type: assetType, photo_required: imageRequired },
       asset: chosenAsset,               // foto REAL escolhida (M02) — null se vai gerar
-      image_generation: imageGeneration, // instrucao de geracao (M02 C/D sem foto real)
+      image_generation: imageGeneration, // instrucao de geracao (M02 C/D sem foto real; cena do M05)
       brand: {
         font: 'arbutus_slab',
         palette: 'bee_official',
@@ -601,7 +629,7 @@ Deno.serve(async (req: Request) => {
         highlight_reason: highlight?.reason ?? null,
         asset_reason: String(parsed.asset_reason ?? ''),
         ...(parsed.acj_note ? { acj_note: typeof parsed.acj_note === 'string' ? parsed.acj_note : JSON.stringify(parsed.acj_note) } : {}),
-        image_source: chosenAsset ? `foto real (${chosenAsset.origin})` : imageGeneration ? 'gerada (sem foto real adequada)' : 'grafico/textura',
+        image_source: chosenAsset ? `foto real (${chosenAsset.origin})` : isScene(winner) ? 'metáfora gerada' : imageGeneration ? 'gerada (sem foto real adequada)' : 'grafico/textura',
       },
       text_check: { chars: text.length, limit: charsLimit, needs_editorial_review: needsReview },
     };
