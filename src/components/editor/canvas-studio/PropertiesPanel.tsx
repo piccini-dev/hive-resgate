@@ -237,6 +237,7 @@ export function PropertiesPanel({ api, templateMode = false }: { api: EditorApi;
             </div>
           </div>
           <BrandSwatches value={typeof tb.fill === 'string' ? tb.fill : null} onPick={(fill) => api.updateActive({ fill })} />
+          <p className="text-[11px] text-muted-foreground">Para colorir só um trecho, dê dois cliques no texto, selecione as palavras e escolha a cor.</p>
 
           <div className="space-y-1">
             <Label className="text-[11px]">Espaço entre linhas</Label>

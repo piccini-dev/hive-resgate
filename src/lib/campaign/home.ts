@@ -50,6 +50,12 @@ function cycleDue(c: CampaignCycle, today: string): string {
   return today;
 }
 
+// O erro de publicação ainda vale? Reagendar não limpa publish_error: peça agendada para o futuro
+// com erro falhou ANTES do reagendamento e será tentada de novo no novo horário.
+// shortcut: decide pela data; limpar publish_error no reagendamento (schedule-piece) dispensa esta regra.
+export const publishErrorIsCurrent = (p: Pick<UserPost, 'status' | 'scheduled_date' | 'publish_error'>, now = new Date()): boolean =>
+  !!p.publish_error && !(p.status === 'scheduled' && !!p.scheduled_date && new Date(p.scheduled_date) > now);
+
 export function pendingItems(d: HomeData): PendingItem[] {
   const today = d.today ?? new Date();
   const t = iso(today);
@@ -60,7 +66,7 @@ export function pendingItems(d: HomeData): PendingItem[] {
     out.push({ ...rest, dueLabel: dueLabel(p.due, today, verb), urgent: !!p.due && differenceInCalendarDays(parseISO(p.due), today) <= 1 });
   };
   const livePieces = d.posts.filter((p) => p.status !== 'archived');
-  const groupsPending = (ps: UserPost[]) => new Set(ps.filter((p) => p.status === 'pending_approval').map((p) => p.alternative_group ?? p.id)).size;
+  const groupsPending = (ps: UserPost[]) => new Set(ps.filter((p) => p.status === 'pending_approval' && !p.metadata?.delivery_of).map((p) => p.alternative_group ?? p.id)).size;
 
   for (const camp of d.campaigns.filter(LIVE_CAMPAIGN)) {
     const cycles = d.cycles.filter((c) => c.campaign_id === camp.id).sort((a, b) => a.idx - b.idx);
@@ -122,15 +128,17 @@ export function pendingItems(d: HomeData): PendingItem[] {
 
   // Publicação que falhou (agendada com erro): o agendador tenta de novo, mas
   // quase sempre precisa de uma ação sua (token, imagem, portão da imagem de IA).
-  for (const p of livePieces.filter((x) => x.status === 'scheduled' && x.publish_error)) {
+  for (const p of livePieces.filter((x) => x.status === 'scheduled' && publishErrorIsCurrent(x, today))) {
     const label = (p.carousel_text?.quote as string | undefined) || p.title || 'Peça';
-    push({ id: `failed:${p.id}`, kind: 'publish_failed', eyebrow: `Publicação · ${p.platform === 'linkedin' ? 'LinkedIn' : 'Instagram'}`, title: `“${label}”`,
+    // A mesma peça sai em mais de uma conta: sem o nome da conta os avisos parecem repetidos.
+    const acc = d.accounts.find((a) => a.id === p.account_id)?.label;
+    push({ id: `failed:${p.id}`, kind: 'publish_failed', eyebrow: `Publicação · ${p.platform === 'linkedin' ? 'LinkedIn' : 'Instagram'}${acc ? ` ${acc}` : ''}`, title: `“${label}”`,
       body: `A publicação falhou: ${p.publish_error!.slice(0, 140)}`, due: p.scheduled_date ? iso(new Date(p.scheduled_date)) : t, cta: 'Resolver', to: `/posts/${p.id}`, verb: 'Publicar' });
   }
 
   // Histórico (antes da campanha): posts parados na aprovação. "Fora de ciclo"
   // = histórico (depois do cutover eles ganham conteúdo, mas não ciclo).
-  const legacy = livePieces.filter((p) => !p.cycle_id);
+  const legacy = livePieces.filter((p) => !p.cycle_id && !p.metadata?.delivery_of);
   const text = legacy.filter(isTextPending);
   if (text.length) push({ id: 'legacy_text', kind: 'legacy_text', eyebrow: 'Posts anteriores', title: `${text.length} ${text.length === 1 ? 'post aguardando' : 'posts aguardando'} aprovação de texto`, body: 'Título e legenda ainda não aprovados — retome de onde parou.', due: null, cta: 'Revisar', to: '/posts/novo?retomar=1' });
   const design = legacy.filter((p) => p.status === 'pending_approval' && !isTextPending(p));

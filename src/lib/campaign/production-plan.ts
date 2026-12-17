@@ -35,6 +35,10 @@ export function productionProblems(items: ProductionItem[], bases: Content[], ca
 }
 export const pendingProduction = (pieces: UserPost[]) => pieces.filter(p => ['idea', 'draft', 'pending_approval'].includes(p.status) && !p.metadata?.delivery_of);
 export const editorialPieces = (pieces: UserPost[]) => pieces.filter(p => !p.metadata?.delivery_of);
+// Peças da escolha de contas: as do lote atual e as aprovadas de lotes anteriores da semana, que
+// ficavam prontas e sem nenhum lugar para receber conta quando uma produção nova era criada.
+export const destinationPieces = (pieces: UserPost[], batch?: string) => editorialPieces(pieces).filter(p => p.status !== 'archived'
+  && (!batch || p.metadata?.production_batch_id === batch || (p.status === 'approved' && p.metadata?.production_flow === 'base_v2')));
 // reserve_production_piece cria a peça vazia antes de gerar o texto (e a reaproveita
 // ao retomar). Enquanto nada foi escrito, ela não é pendência nem peça para o produtor.
 export const isEmptyProductionShell = (p: Pick<UserPost,'status'|'caption'|'carousel_text'|'metadata'>): boolean =>

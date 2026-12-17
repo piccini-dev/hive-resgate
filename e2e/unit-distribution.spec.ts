@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {planDistribution,distributionProblems,parseSlot,type Delivery} from '../src/lib/distribution';
 import {mergePrefs,guideFor,setScheduleTimeZone,cadenceDays} from '../src/lib/schedule';
-import {calendarPositions,defaultDestinations,deliveryGroups,previewUrls} from '../src/lib/publicationDefaults';
+import {afterApproval,calendarPositions,defaultDestinations,deliveryGroups,previewUrls} from '../src/lib/publicationDefaults';
 import type {DistributionPrefs,SocialAccount} from '../src/types';
 
 const now=new Date('2026-11-13T21:00:00Z'); // sexta, 18h em São Paulo
@@ -106,4 +106,9 @@ test('blocos simultâneos dividem largura sem sobreposição; blocos separados r
   const input=[{id:'a',top:0,height:50},{id:'b',top:20,height:50},{id:'c',top:60,height:50},{id:'d',top:120,height:30}];
   const result=calendarPositions(input);expect(result.map(r=>[r.id,r.lane,r.lanes])).toEqual([['a',0,2],['b',1,2],['c',0,2],['d',0,1]]);
   expect(input[0]).toEqual({id:'a',top:0,height:50});
+});
+test('depois de aprovar, peça da produção confere as contas; peça avulsa, cópia e reaprovação agendada vão para a agenda',()=>{
+  const p=(o:object)=>({id:'p',status:'approved',campaign_id:'c',cycle_id:'w',metadata:{production_flow:'base_v2'},...o}) as unknown as UserPost;
+  expect(afterApproval(p({}))).toBe('/producao?campaign=c&cycle=w&view=destinations');
+  for(const o of [{metadata:{}},{metadata:{production_flow:'base_v2',delivery_of:'r'}},{status:'scheduled'},{cycle_id:null}])expect(afterApproval(p(o))).toBe('/agenda?focus=p');
 });

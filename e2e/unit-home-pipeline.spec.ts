@@ -138,8 +138,11 @@ test.describe('unit · home regente', () => {
     const posts = [
       post('f1', { status: 'scheduled', scheduled_date: new Date(2026, 8, 9, 9).toISOString(), publish_error: 'Aprove a imagem de IA antes de publicar', carousel_text: { quote: 'Frase X' } }),
       post('h1', { status: 'pending_approval', content_id: 'k-hist', metadata: {} }),
+      // Falhou, foi reagendada para depois: o erro é antigo e não vira pendência.
+      post('f2', { status: 'scheduled', scheduled_date: new Date(2026, 8, 26, 9).toISOString(), publish_error: 'Session has expired' }),
     ];
     const items = pendingItems(base({ posts }));
+    expect(items.some((i) => i.id === 'failed:f2')).toBe(false);
     expect(items[0]).toMatchObject({ kind: 'publish_failed', title: '“Frase X”', urgent: true, cta: 'Resolver', to: '/posts/f1', dueLabel: 'Publicar — atrasado desde 09/09' });
     expect(items.find((i) => i.kind === 'legacy_text')?.title).toBe('1 post aguardando aprovação de texto');
   });

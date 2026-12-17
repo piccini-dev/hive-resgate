@@ -44,3 +44,8 @@ test('aprovação espera salvamento e fila continua depois de falha', async () =
   await expect(queue(async () => { throw new Error('falha'); })).rejects.toThrow('falha');
   await expect(queue(async () => 'retomado')).resolves.toBe('retomado');
 });
+test('texto editado à mão na arte da Hive vira a frase da peça; quebra de linha da composição não conta como edição', () => {
+  const art = (text: string) => ({ objects: [{ name: 'headline', text }, { name: 'signature', text: 'MARCOS PICCINI' }] });
+  expect(canvasTextPatch(art('A clareza vem\nantes da pressa'), { quote: 'A clareza vem antes da pressa', caption: 'L' })).toEqual({});
+  expect(canvasTextPatch(art('A clareza vem\ndepois da pausa'), { quote: 'A clareza vem antes da pressa', caption: 'L' })).toEqual({ carousel_text: { quote: 'A clareza vem depois da pausa', caption: 'L' } });
+});

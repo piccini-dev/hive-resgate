@@ -279,3 +279,11 @@ test('revisão de capa sem texto de apoio: o campo vazio fica fora do pedido e o
   expect(readRevision('[[title]]\nO que vem antes de consertar um time?',asked)).toEqual({title:'O que vem antes de consertar um time?'});
   expect(readRevision('[[title]]\nNovo título\n[[body]]',{title:'Antigo',body:'Apoio'})).toEqual({title:'Novo título',body:''});
 });
+test('texto do diagrama um pouco maior que o campo reduz a letra em vez de travar; o tamanho original fica quando cabe',()=>{
+  const source={objects:[{type:'Textbox',name:'diagram-label-0',text:'Curto',width:200,height:36,fontSize:32,fontFamily:'Inter',fontWeight:'400'}]};
+  const run=(text:string)=>(revisePagePart(source,{...partRequest(),texts:{'0':text}}) as Diagram).objects[0] as {text:string;fontSize:number};
+  expect(run('Breve')).toMatchObject({text:'Breve',fontSize:32});
+  const longer=['Aparência','Aparência x','Aparência xx','Aparência xxx','Aparência xxxx','Aparência xxxxx'].map(t=>{try{return run(t).fontSize;}catch{return 0;}});
+  expect(longer.some(size=>size>=24&&size<32)).toBe(true);
+  expect(()=>run('Uma explicação longa demais para caber neste rótulo')).toThrow('maior');
+});

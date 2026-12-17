@@ -51,13 +51,19 @@ export function revisePagePart(value: object, req: {
       if (e.text === undefined || next === undefined || next === e.text) continue;
       if (!next.trim()) throw new Error('Preencha os textos do diagrama ou escolha outra representação.');
       const node = at(copy, e.path), fs = Number(node.fontSize) || 28;
-      // Mantém a caixa atual. Texto que não cabe pede ajuste na arte, sem encolher sem limite.
+      // Mantém a caixa atual. A letra diminui até 75% (nunca abaixo de 22) antes de pedir ajuste na arte.
       const height = Number(node.height) || fs * 1.13 * Math.max(1, e.text.split('\n').length);
-      const maxLines = Math.max(1, Math.floor((height / (fs * 1.13) - 1) / (Number(node.lineHeight) || 1.2) + 1.05));
-      const fit = layoutText(next, { textWidth: Number(node.width) || 300, maxLines, maxFontSize: fs, minFontSize: fs,
-        fontFamily: String(node.fontFamily ?? 'Inter'), fontWeight: String(node.fontWeight ?? '400'), balance: false });
-      if (fit.lines.length > maxLines || fit.lines.some(line => measureText(line, fs, String(node.fontFamily ?? 'Inter'), String(node.fontWeight ?? '400')) > (Number(node.width) || 300))) throw new Error('Um texto ficou maior que seu espaço. Encurte-o ou amplie o campo na arte.');
-      node.text = fit.lines.join('\n'); node.styles = {};
+      const textWidth = Number(node.width) || 300, fontFamily = String(node.fontFamily ?? 'Inter'), fontWeight = String(node.fontWeight ?? '400');
+      const floor = Math.min(fs, Math.max(22, fs * .75));
+      let size = fs, lines: string[] | undefined;
+      for (; size >= floor; size--) {
+        const maxLines = Math.max(1, Math.floor((height / (size * 1.13) - 1) / (Number(node.lineHeight) || 1.2) + 1.05));
+        const fit = layoutText(next, { textWidth, maxLines, maxFontSize: size, minFontSize: size, fontFamily, fontWeight, balance: false });
+        if (fit.lines.length <= maxLines && fit.lines.every(line => measureText(line, size, fontFamily, fontWeight) <= textWidth)) { lines = fit.lines; break; }
+      }
+      if (!lines) throw new Error('Um texto ficou maior que seu espaço. Encurte-o ou amplie o campo na arte.');
+      node.text = lines.join('\n'); node.styles = {};
+      if (size !== fs) node.fontSize = size;
     }
     return copy;
   }

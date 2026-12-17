@@ -1,6 +1,6 @@
 import { stockPages } from '@/lib/discoveryApi';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -39,7 +39,9 @@ export function ProductionHub(props: Props) {
   const [families, setFamilies] = useState<TemplateFamily[]>([]);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<'plan'|'legacy'|'review'|'destinations'>(cycle.plan?.production ? 'review' : 'plan');
+  // ?view=destinations (link "Escolher conta" da Agenda) abre direto na escolha de contas.
+  const [search] = useSearchParams();
+  const [view, setView] = useState<'plan'|'legacy'|'review'|'destinations'>(cycle.plan?.production ? (search.get('view') === 'destinations' ? 'destinations' : 'review') : 'plan');
   const key = `hive:production-proposal:${cycle.user_id}:${cycle.id}`;
   const [proposal, setProposal] = useState<ProductionProposal | null>(() => {
     try { const p=JSON.parse(localStorage.getItem(key)??'null'); return p && Array.isArray(p.items) && p.items.length<=40 ? p : null; } catch { return null; }
@@ -141,7 +143,7 @@ export function ProductionHub(props: Props) {
     <Button variant="ghost" onClick={()=>void replanFailed()}><ArrowLeft className="h-4 w-4"/>{stock?'Voltar para a semana':'Ver bases e proposta de produção'}</Button>
     <ReviewStep {...props} allowAutoProduction={view==='review'&&!!cycle.plan?.production} productionBatchId={view==='review'?cycle.plan?.production?.batch_id:undefined}
       onPreparePublication={view==='review'&&cycle.plan?.production?()=>setView('destinations'):undefined}
-      onReplan={stock?undefined:()=>void replanFailed()}/>
+      onReplan={stock?undefined:()=>void replanFailed()} onCreateMore={()=>{setView('plan');void load();}}/>
   </div>;
   const available=stock?new Map([...material].map(([id,list])=>[id,list.map(d=>d.id)])):undefined;
   const errors=proposal?productionProblems(proposal.items,bases,caps,families,editorials.map(e=>e.slug),available):[];
@@ -149,6 +151,12 @@ export function ProductionHub(props: Props) {
   const withMaterial=bases.filter(b=>material.get(b.id)?.length);
   const usedBy=(except:number)=>new Set((proposal?.items??[]).flatMap((p,i)=>i===except?[]:p.discovery_ids??[]));
   const firstFree=(contentId:string,except:number)=>{const used=usedBy(except);return material.get(contentId)?.find(d=>!used.has(d.id))?.id;};
+  const titleOf=(contentId:string,id?:string)=>(material.get(contentId)?.find(d=>d.id===id)?.title??'').slice(0,240);
+  // A abordagem sugerida acompanha o material; a que o produtor escreveu fica.
+  const setMaterialOf=(i:number,content_id:string,discovery_ids:string[])=>{
+    const it=proposal!.items[i],suggested=!it.approach.trim()||(it.discovery_ids??[]).some(id=>titleOf(it.content_id,id)===it.approach);
+    patch(i,{content_id,discovery_ids,...(suggested?{approach:titleOf(content_id,discovery_ids[0])}:{})});
+  };
   const add=()=>{
     const cap=caps.find(c=>c.format==='carousel'&&c.platform==='instagram')??caps.find(c=>c.format==='image');
     // Peça manual também leva material: o primeiro livre de um mãe com estoque.
@@ -156,9 +164,11 @@ export function ProductionHub(props: Props) {
     if(stock&&!c){toast.error('Nenhum conteúdo-mãe tem material livre para uma nova peça. Veja Conteúdos-mãe.');return;}
     if(!c||!cap||!families.length)return;
     const first=stock?firstFree(c.id,-1):undefined;
-    update([...(proposal?.items??[]),{content_id:c.id,platform:cap.platform as ProductionItem['platform'],format:cap.format,approach:'',purpose:'',architecture:cap.format==='image'?null:'conceito',template_family:families[0],editorial_slug:c.editorial_slug??editorials[0]?.slug??'',discovery_ids:first?[first]:[]}]);
+    update([...(proposal?.items??[]),{content_id:c.id,platform:cap.platform as ProductionItem['platform'],format:cap.format,// No acervo a peça já nasce completa: o material diz do que ela trata, e o produtor ajusta se quiser.
+      approach:titleOf(c.id,first),purpose:first?'Levar este material novo ao público da campanha.':'',architecture:cap.format==='image'?null:'conceito',template_family:families[0],
+      editorial_slug:(editorials.find(e=>e.slug===c.editorial_slug)??editorials[0])?.slug??'',discovery_ids:first?[first]:[]}]);
   };
-  const toggleMaterial=(i:number,id:string)=>{const ids=proposal!.items[i].discovery_ids??[];patch(i,{discovery_ids:ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]});};
+  const toggleMaterial=(i:number,id:string)=>{const ids=proposal!.items[i].discovery_ids??[];setMaterialOf(i,proposal!.items[i].content_id,ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]);};
   const noStock=stock&&!withMaterial.length;
   const today=todayISO(),week=cycle.start_date<=today&&today<=cycle.end_date?'desta semana':`da semana de ${formatRange(cycle.start_date,cycle.end_date)}`;
   const created=pieces.some(p=>p.status!=='archived'&&!p.metadata?.delivery_of);
@@ -212,7 +222,7 @@ export function ProductionHub(props: Props) {
               :<p className="mt-1 text-destructive">Nenhum material escolhido.</p>}
           </div>
           {swapping===i&&<div id={`swap-${i}`} className="space-y-3 border-t pt-3">
-            <label className="block space-y-1 text-xs">Escolha outro conteúdo-mãe<select className={selectClass} disabled={busy} value={item.content_id} onChange={e=>{const first=firstFree(e.target.value,i);patch(i,{content_id:e.target.value,discovery_ids:first?[first]:[]});}}>
+            <label className="block space-y-1 text-xs">Escolha outro conteúdo-mãe<select className={selectClass} disabled={busy} value={item.content_id} onChange={e=>{const first=firstFree(e.target.value,i);setMaterialOf(i,e.target.value,first?[first]:[]);}}>
               {bases.filter(b=>material.get(b.id)?.length||b.id===item.content_id).map(b=><option key={b.id} value={b.id}>{b.title} · {material.get(b.id)?.length??0} materiais</option>)}</select></label>
             <fieldset className="space-y-1.5"><legend className="text-xs">Material (escolha 1 ou 2)</legend>
               {mine.length?mine.map(d=>{const on=ids.includes(d.id),blocked=!on&&(ids.length>=2||taken.has(d.id));

@@ -229,6 +229,9 @@ export function Agenda() {
   }, [editorials]);
 
   const accountLabel=(p:UserPost)=>accounts.find(a=>a.id===p.account_id)?.label??(p.account_id?'Conta indisponível · '+p.account_id.slice(0,8):'Conta não definida');
+  const outsideLens = lens ? posts.filter((p) => p.status === 'scheduled' && p.campaign_id !== lens).length : 0;
+  // Peça da produção sem conta, ou que voltou da revisão: as contas precisam ser confirmadas antes da data.
+  const needsAccounts = (p: UserPost) => !p.account_id || (p.status === 'approved' && p.metadata?.production_flow === 'base_v2' && !p.metadata?.delivery_of && p.metadata?.destinations_confirmed !== true);
   const editorialOf = (p: UserPost) => (p.metadata?.editorial_slug as string | undefined);
   const colorOf = (p: UserPost) => edMap.get(editorialOf(p) ?? '')?.color ?? NEUTRAL;
 
@@ -864,7 +867,7 @@ export function Agenda() {
           </h1>
           <p className="text-sm text-muted-foreground">
             {lens && campaignById.get(lens)
-              ? <>Programação da campanha <b className="text-foreground" data-testid="lens-name">{campaignById.get(lens)!.name}</b>.</>
+              ? <>Programação da campanha <b className="text-foreground" data-testid="lens-name">{campaignById.get(lens)!.name}</b>.{outsideLens > 0 && <span data-testid="lens-hidden"> {outsideLens === 1 ? '1 agendamento de fora dela não aparece' : `${outsideLens} agendamentos de fora dela não aparecem`} aqui. <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={() => setLens(null)}>Ver a agenda completa</button></span>}</>
               : 'Planeje, visualize e ajuste a publicação dos seus conteúdos.'}
           </p>
         </div>
@@ -1138,7 +1141,11 @@ export function Agenda() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 border-t p-3">
-                <Button variant="accent" size="sm" onClick={() => navigate(`/posts/${selected.id}`, { state: { from: `/agenda?focus=${selected.id}${lens ? `&campaign=${lens}` : ''}` } })}><Edit3 className="mr-1 h-4 w-4" /> Editar</Button>
+                {/* Peça aprovada que pulou a etapa de contas: sem conta ela não pode ser agendada, e a escolha é feita na Produção. */}
+                {needsAccounts(selected) && !isPublished && selected.campaign_id && selected.cycle_id && (
+                  <Button variant="accent" size="sm" data-testid="panel-choose-account" onClick={() => navigate(`/producao?campaign=${selected.campaign_id}&cycle=${selected.cycle_id}&view=destinations`)}>Escolher conta</Button>
+                )}
+                <Button variant={needsAccounts(selected) ? 'outline' : 'accent'} size="sm" onClick={() => navigate(`/posts/${selected.id}`, { state: { from: `/agenda?focus=${selected.id}${lens ? `&campaign=${lens}` : ''}` } })}><Edit3 className="mr-1 h-4 w-4" /> Editar</Button>
                 <Button variant="outline" size="sm" onClick={() => setFullView((v) => !v)} data-testid="panel-full">{fullView ? 'Ver resumo' : 'Ver versão completa'}</Button>
                 {when && !isPublished && (
                   <Button variant="ghost" size="sm" className="ml-auto" onClick={() => void backToStandby(selected)} data-testid="panel-unschedule">

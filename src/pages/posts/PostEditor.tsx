@@ -3,8 +3,9 @@ import { canvasSignature, canvasTextPatch, createEditorQueue, type EditorSnapsho
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams, useLocation } from 'react-router-dom';
+import { publishErrorIsCurrent } from '@/lib/campaign/home';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ArrowLeft, CheckCircle2, ExternalLink, Loader2, PauseCircle, Save, Send, Wand2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ExternalLink, Loader2, Maximize2, Minimize2, PauseCircle, Save, Send, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -27,8 +28,12 @@ import { uploadAssetImage, hashDataUrl, toJpegDataUrl } from '@/lib/storage';
 import { edge, PublishStateError } from '@/lib/edge';
 import { aiApi, severidadeOf } from '@/lib/api';
 import { formatInZone, isoToLocalInput, localInputToIso, nowLocalInput, scheduleTimeZone } from '@/lib/schedule';
-import { approvePieceOnServer, registerManualPublication } from '@/lib/approval';
+import { approvePieceOnServer, registerManualPublication, sendApprovalNote } from '@/lib/approval';
 import { scheduleAt, unschedule } from '@/lib/scheduling';
+import { afterApproval } from '@/lib/publicationDefaults';
+import { SequencePost } from './SequencePost';
+import { ApprovalNote } from '@/components/pieces/ApprovalNote';
+import { ReopenForReview } from '@/components/publication/ReopenForReview';
 import { recordReviewSafely } from '@/lib/measurement';
 import { useReadiness } from '@/lib/readiness';
 import { ScheduledPackageCard } from '@/components/publication/ScheduledPackageCard';
@@ -88,6 +93,8 @@ export function PostEditor() {
   const [hiveBusy, setHiveBusy] = useState(false);
   const [bgBusy, setBgBusy] = useState(false);
   const [variation, setVariation] = useState<AiVariation | null>(null);
+  const [note, setNote] = useState('');
+  const [bigArt, setBigArt] = useState(false);
   const [textDirty, setTextDirty] = useState(false);
   const [canvasDirty, setCanvasDirty] = useState(false);
   const [canvasReady, setCanvasReady] = useState(false);
@@ -241,6 +248,10 @@ export function PostEditor() {
     );
   }
 
+  // Carrossel e Stories têm páginas: abrem na revisão da sequência, não no editor de uma tela só.
+  // Os antigos, sem páginas gravadas (script_status vazio), continuam aqui.
+  if (['carousel', 'story'].includes(post.format) && post.script_status) return <SequencePost post={post} />;
+
   // SALVAR DE VERDADE (doc 02 §6): as funções lançam o erro para quem chamou — aprovar/agendar
   // não seguem com conteúdo que não foi gravado. O autosave só limpa o "pendente" se o texto
   // ainda é o mesmo que foi enviado (uma edição feita durante o salvamento continua pendente).
@@ -301,7 +312,7 @@ export function PostEditor() {
 
   const saveAll = () => queueEditor(saveAllCurrent).catch(warnSave);
   const handleStandby = () => queueEditor(approveCurrent).catch(warnSave);
-  const handleApproveContinue = () => queueEditor(async()=>{const approved=await approveCurrent();if(approved){if(back.to.startsWith('/producao'))back.go();else navigate('/agenda?focus='+approved.id);}}).catch(warnSave);
+  const handleApproveContinue = () => queueEditor(async()=>{const approved=await approveCurrent();if(approved){if(back.to.startsWith('/producao'))back.go();else navigate(afterApproval(approved));}}).catch(warnSave);
   const handleSchedule = (value: string) => queueEditor(() => scheduleCurrent(value)).catch(warnSave);
   const handlePublishLive = () => queueEditor(publishCurrent).catch(warnSave);
 
@@ -455,6 +466,8 @@ export function PostEditor() {
       try { assertCurrentSaved(); approved = await approvePieceOnServer(post.id, rendered); }
       catch (e) { setApprovalError(`Não foi possível salvar esta aprovação: ${userMessage(e)}`); return; }
       applyServer(approved);
+      sendApprovalNote(approved, note, (approved.carousel_text?.quote as string | undefined) ?? '');
+      setNote('');
       const where = approved.status === 'scheduled' && approved.scheduled_date
         ? `continua agendada para ${formatInZone(approved.scheduled_date)}` : 'aprovada · sem data';
 
@@ -682,6 +695,7 @@ export function PostEditor() {
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             {isDirty ? 'Salvar' : 'Salvo'}
           </Button>
+          <ReopenForReview post={post} disabled={isDirty || saving || approving} onReopened={(rootId) => { if (rootId !== post.id) navigate(`/posts/${rootId}`, { replace: true, state: location.state }); }} />
           <Button variant="accent" size="sm" data-testid="editor-next" disabled={saving||approving||(!isAlreadyPublished&&post.format!==('video' as typeof post.format)&&!canvasReady)} onClick={()=>{if(needsApproval){void handleApproveContinue();}else if(isAlreadyPublished&&post.published_url){window.open(post.published_url,'_blank');}else if(back.to.startsWith('/producao'))back.go();else navigate('/agenda?focus='+post.id);}}>
             {approving?<Loader2 className="h-4 w-4 animate-spin"/>:<CheckCircle2 className="h-4 w-4"/>}{needsApproval?'Aprovar e seguir':isAlreadyPublished?'Ver publicação':back.to.startsWith('/producao')?'Seguir na produção':'Seguir para a agenda'}
           </Button>
@@ -778,7 +792,7 @@ export function PostEditor() {
         </div>
       )}
 
-      {post.publish_error && (
+      {publishErrorIsCurrent(post) && (
         <div className="border-b border-destructive/30 bg-destructive/10 px-6 py-2 text-xs text-destructive">
           ⚠ Última tentativa falhou: {post.publish_error}
         </div>
@@ -796,8 +810,14 @@ export function PostEditor() {
         </div>
       )}
 
-      <div className="grid flex-1 grid-cols-[1fr_400px] gap-4 overflow-hidden p-4">
-        <div className="min-h-0 overflow-hidden">
+      <div className={bigArt ? 'fixed inset-0 z-50 flex bg-background p-3' : 'grid flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 lg:grid-cols-[1fr_400px] lg:overflow-hidden'}>
+        <div className={`flex min-w-0 flex-col gap-2 overflow-hidden ${bigArt ? 'flex-1' : 'min-h-[70dvh] lg:min-h-0'}`}>
+          {post.format !== ('video' as typeof post.format) && (
+            <Button variant="outline" size="sm" className="self-end" onClick={() => setBigArt((v) => !v)} data-testid="editor-big-art">
+              {bigArt ? <><Minimize2 className="h-4 w-4" /> Voltar à legenda</> : <><Maximize2 className="h-4 w-4" /> Ampliar a arte</>}
+            </Button>
+          )}
+          <div className="min-h-0 flex-1">
           {post.format === ('video' as typeof post.format) && (post.metadata as { video_url?: string })?.video_url ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 rounded-lg border border-border bg-black p-4">
               <video
@@ -835,9 +855,11 @@ export function PostEditor() {
               }}
             />
           )}
+          </div>
         </div>
 
-        <aside className="flex flex-col gap-3 overflow-y-auto">
+        <aside className={bigArt ? 'hidden' : 'flex flex-col gap-3 overflow-y-auto'}>
+          {needsApproval && <ApprovalNote value={note} onChange={setNote} disabled={approving} />}
           {pendingCheck && (
             <div className="rounded-lg border border-rose-500/40 bg-rose-500/5 p-2.5 text-xs" data-testid="needs-check">
               <p className="font-semibold">Precisamos conferir se a publicação foi concluída.</p>

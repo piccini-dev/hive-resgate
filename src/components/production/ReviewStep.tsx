@@ -17,6 +17,7 @@ import {
   ArrowLeft, ArrowRight, Check, CheckCircle2, ExternalLink, ImageIcon, Instagram, Linkedin, Loader2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ReopenForReview } from '@/components/publication/ReopenForReview';
 import { Input } from '@/components/ui/input';
 import { baseApi } from '@/lib/campaign/bases';
 import { canReviewProduction, editorialPieces, needsEditorialRebrief } from '@/lib/campaign/production-plan';
@@ -65,9 +66,9 @@ function Preview({ piece, className = '', units = [] }: { piece: UserPost; class
   );
 }
 
-export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCycleChange, allowAutoProduction = true, productionBatchId, onPreparePublication, onReplan }: {
+export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCycleChange, allowAutoProduction = true, productionBatchId, onPreparePublication, onReplan, onCreateMore }: {
   campaign: Campaign; cycle: CampaignCycle; ideas: Idea[]; editorials: BeeEditorial[]; accounts: SocialAccount[];
-  onCycleChange: (c: CampaignCycle) => void; allowAutoProduction?: boolean; productionBatchId?: string; onPreparePublication?: () => void; onReplan?: () => void;
+  onCycleChange: (c: CampaignCycle) => void; allowAutoProduction?: boolean; productionBatchId?: string; onPreparePublication?: () => void; onReplan?: () => void; onCreateMore?: () => void;
 }) {
   const navigate = useNavigate();
   const { currentUser } = useAuthStore();
@@ -186,7 +187,9 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
     await load();
     toast.success(drop.length === 1 ? 'Peça retirada do plano. O material dela voltou para o estoque.' : 'Peças retiradas do plano. O material delas voltou para o estoque.');
   });
-  const runAlert = runError && !progress ? <p role="alert" className="select-text rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm" data-testid="production-error">{runError}</p> : null;
+  // O erro da última rodada só interessa enquanto falta algo: com tudo pronto e aprovado, ele é passado.
+  const stillOpen = !units.length || units.some(u => !u.approved) || unfinishedPlans.length > 0 || visualPending > 0;
+  const runAlert = runError && !progress && stillOpen ? <p role="alert" className="select-text rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm" data-testid="production-error">{runError}</p> : null;
   const blockedNotice = editorialBlocked.length > 0 ? <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm" role="status" data-testid="production-editorial-blocked">
     <p className="font-medium">{editorialBlocked.length === 1 ? '1 peça repetiria' : `${editorialBlocked.length} peças repetiriam`} um argumento já publicado nesta marca.</p>
     <p className="mt-1 text-muted-foreground">A Hive pode escrever de novo a partir do material novo da peça. Se ela não fizer falta, siga sem ela: as outras peças não mudam.</p>
@@ -327,12 +330,15 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
               <p className="flex items-center gap-2 font-display text-lg font-semibold"><CheckCircle2 className="h-5 w-5 text-emerald-600" /> Produção concluída</p>
               <p className="text-sm text-muted-foreground">{approvedCount} de {units.length} peças aprovadas. {isAvulso(campaign) ? 'Tudo pronto para programar.' : 'Todos os conteúdos previstos para este ciclo estão prontos.'}</p>
             </div>
+            <div className="flex flex-wrap gap-2">
+            {onCreateMore && <Button variant="outline" disabled={!!busy} onClick={onCreateMore} data-testid="create-more">Criar mais posts</Button>}
             <Button variant="accent" onClick={() => act('finish', async () => {
               if (onPreparePublication) { onPreparePublication(); return; }
               const c = cycle.status === 'ready' ? cycle : await finishProduction(cycle);
               onCycleChange(c);
               navigate(isAvulso(campaign) ? '/agenda' : `/agenda?campaign=${campaign.id}`);
             })} disabled={!!busy}>{onPreparePublication ? 'Escolher contas e preparar publicação' : 'Seguir para programação'} <ArrowRight className="h-4 w-4" /></Button>
+            </div>
           </div>
         )}
         {(contents ?? []).filter((c) => c.status === 'validated').sort((a, b) => a.position - b.position).map((c, n) => {
@@ -480,6 +486,7 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
         <button type="button" onClick={() => setView({ kind: 'gallery' })} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Voltar à lista de peças</button>
         <div className="flex flex-wrap gap-2">
           {unit && unit.pieces.length > 1 && !isApproved && <Button variant="outline" onClick={() => setView({ kind: 'choose', group: unit.key })}>Ver outras opções</Button>}
+          {isApproved && <ReopenForReview post={piece} disabled={!!busy} onReopened={() => void load()} />}
           {!isApproved && (
             <Button variant="accent" onClick={() => act('approve', async () => {
               const a = await approvePiece(piece);

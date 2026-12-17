@@ -1,5 +1,5 @@
 import { expect,test } from '@playwright/test';
-import { canReviewProduction,editorialPieces,pendingProduction,productionProblems,needsEditorialRebrief,isEmptyProductionShell,writeWithFreshMaterial,type ProductionItem } from '../src/lib/campaign/production-plan';
+import { canReviewProduction,destinationPieces,editorialPieces,pendingProduction,productionProblems,needsEditorialRebrief,isEmptyProductionShell,writeWithFreshMaterial,type ProductionItem } from '../src/lib/campaign/production-plan';
 import { appPublicAssetUrl } from '../src/lib/hive/publicAsset';
 import type { Content,FormatCapability,PiecePlan,PostUnit,UserPost } from '../src/types';
 import { needsSequenceRender, sequenceReviewSnapshot, sequenceVisualTodo } from '../src/lib/sequence/visual-state';
@@ -430,4 +430,11 @@ test('a nova tentativa recebe o post que foi repetido, para se afastar dele',asy
   await withNovelContribution(async feedback=>{inputs.push(feedback);return inputs.length;},async n=>{if(n===1)throw new NarrativeOverlapError('Repete a tese.',[],'Há um paradoxo curioso nas organizações hoje.');});
   expect(inputs[1]).toContain('POST JÁ PUBLICADO QUE A TENTATIVA REPETIU');
   expect(inputs[1]).toContain('Há um paradoxo curioso nas organizações hoje.');
+});
+test('escolha de contas inclui a aprovada de um lote anterior e deixa de fora rascunho antigo, cópia e arquivada',()=>{
+  const p=(id:string,o:Partial<UserPost>,batch:string)=>({id,status:'approved',...o,metadata:{production_flow:'base_v2',production_batch_id:batch,...o.metadata}} as UserPost);
+  const list=[p('atual',{status:'pending_approval'},'novo'),p('antiga',{},'velho'),p('rascunho-antigo',{status:'pending_approval'},'velho'),p('agendada-antiga',{status:'scheduled'},'velho'),
+    p('copia',{metadata:{delivery_of:'antiga'}},'velho'),p('arquivada',{status:'archived'},'novo')];
+  expect(destinationPieces(list,'novo').map(x=>x.id)).toEqual(['atual','antiga']);
+  expect(destinationPieces(list).map(x=>x.id)).toEqual(['atual','antiga','rascunho-antigo','agendada-antiga']);
 });
