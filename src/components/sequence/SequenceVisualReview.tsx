@@ -7,6 +7,7 @@ import { SequenceRewrite } from './SequenceRewrite';
 import { Textarea } from '@/components/ui/textarea';
 import { SequencePageEditor, type PageEditMode } from './SequencePageEditor';
 import { ApprovalNote } from '@/components/pieces/ApprovalNote';
+import { ReopenForReview } from '@/components/publication/ReopenForReview';
 import { sendApprovalNote } from '@/lib/approval';
 import type { PostUnit, UserPost } from '@/types';
 
@@ -46,7 +47,8 @@ export function SequenceVisualReview({piece,units,onReload,onApproved,onTools,on
     finally{setBusy(false);}
   }
   return <section className="min-w-0 space-y-5" data-testid="visual-review">
-    <p className="text-sm text-muted-foreground">{units.length} {piece.format==='story'?'telas':'páginas'} · percorra a sequência e revise o conjunto.</p>
+    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{units.length} {piece.format==='story'?'telas':'páginas'} · percorra a sequência e revise o conjunto.</p>
+      <ReopenForReview post={piece} disabled={busy} onReopened={()=>void onReload()}/></div>
     <div className="flex w-full gap-4 overflow-x-auto pb-3" data-testid="visual-review-strip" aria-label={`Páginas do ${label}`}>
       {[...units].sort((a,b)=>a.position-b.position).map(u=><article key={u.id} className="w-64 shrink-0 space-y-2" data-testid="visual-review-page">
         <button type="button" disabled={busy||locked||!u.fabric_json} onClick={()=>setEditing({id:u.id,mode:'all'})} aria-label={`Editar arte da página ${u.position}`} className={`block w-full overflow-hidden rounded-xl border bg-card ${piece.format==='story'?'aspect-[9/16]':'aspect-[4/5]'}`}>

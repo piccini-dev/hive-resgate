@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { db } from '@/lib/db';
 import { pieceApi } from '@/lib/campaignApi';
-import { editorialPieces } from '@/lib/campaign/production-plan';
+import { destinationPieces } from '@/lib/campaign/production-plan';
 import { FORMAT_LABELS } from '@/lib/sequence/service';
 import { defaultDestinations, previewUrls } from '@/lib/publicationDefaults';
 import { useAuthStore } from '@/store/authStore';
@@ -24,17 +24,19 @@ export function PublicationDestinations({campaign,cycle,accounts,onBack,onCycleC
   async function load(failures:Record<string,string>={}):Promise<Entry[]> {
     setError(false);
     try {
-      const pieces=editorialPieces(await pieceApi.listByCycle(cycle.id)).filter(p=>p.status!=='archived'&&(!cycle.plan?.production||p.metadata?.production_batch_id===cycle.plan.production.batch_id));
+      const batch=cycle.plan?.production?.batch_id,pieces=destinationPieces(await pieceApi.listByCycle(cycle.id),batch);
       const pages=pieces.length?await db.select<Pick<PostUnit,'post_id'|'position'|'rendered_url'>>('post_units',{post_id:'in.('+pieces.map(p=>p.id).join(',')+')',select:'post_id,position,rendered_url',order:'position.asc'}):[];
-      const rows=await Promise.all(pieces.map(async piece=>{
+      const all=await Promise.all(pieces.map(async piece=>{
         const material=await db.rpc<Material>('publication_material',{p_post:piece.id});
         const hasRepeat=material.duplicates.some(d=>material.deliveries.some(x=>x.account_id===d.account_id));
         const confirmed=piece.metadata?.destinations_confirmed===true&&piece.metadata?.destination_material_hash===material.hash&&piece.metadata?.destination_account_id===piece.account_id&&(!hasRepeat||piece.metadata?.intentional_republish===true);
-        const established=piece.metadata?.destinations_confirmed===true||material.deliveries.some(d=>d.id!==piece.id||['scheduled','published'].includes(d.status));
+        const established=!!piece.metadata?.destination_account_id||material.deliveries.some(d=>d.id!==piece.id||['scheduled','published'].includes(d.status));
         const selected=established?material.deliveries.flatMap(d=>d.account_id?[d.account_id]:[]):defaultDestinations(piece.platform,accounts,prefs,campaign.account_ids);
         const images=pages.filter(p=>p.post_id===piece.id).flatMap(p=>p.rendered_url?[p.rendered_url]:[]);
         return {piece,material,selected,allowRepeat:false,note:'',confirmed,images:images.length?images:previewUrls(piece),error:failures[piece.id]} as Entry;
       }));
+      // Peça de lote anterior que já tem entrega na agenda fica como está: não pode travar o lote atual.
+      const rows=all.filter(e=>!batch||e.piece.metadata?.production_batch_id===batch||!protectedEntry(e));
       setEntries(previous=>rows.map(row=>{
         const old=previous?.find(e=>e.piece.id===row.piece.id);
         return old&&!row.confirmed&&!protectedEntry(row)&&old.material.hash===row.material.hash

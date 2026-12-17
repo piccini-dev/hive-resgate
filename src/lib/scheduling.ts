@@ -5,6 +5,8 @@
 // devolve o resultado já gravado; um timeout NÃO vira "falhou" — conferimos pelo comando.
 import { SUPABASE_KEY, SUPABASE_URL, supabase } from './supabase';
 import { db } from './db';
+import { deliveryRoot } from './publicationDefaults';
+import type { UserPost } from '@/types';
 
 export type ScheduleIntent = 'schedule' | 'reschedule' | 'unschedule' | 'replace_package';
 export interface ScheduleResult {
@@ -58,3 +60,21 @@ export const scheduleAt = (post: { id: string; status: string; version?: number 
   runScheduleCommand({ postId: post.id, intent: post.status === 'scheduled' ? 'reschedule' : 'schedule', when: whenIso, expectedVersion: post.version ?? null, ...opts });
 
 export const unschedule = (postId: string) => runScheduleCommand({ postId, intent: 'unschedule' });
+
+// "Voltar para revisão": um caminho só para mudar o que já foi aprovado ou agendado. Vale para a peça
+// original e para as cópias dela em outras contas, que são refeitas quando as contas forem confirmadas de novo.
+export async function reopenForReview(post: Pick<UserPost, 'id' | 'metadata'>): Promise<string> {
+  const root = deliveryRoot(post);
+  const family = await db.select<Pick<UserPost, 'id' | 'status'>>('user_posts', { or: `(id.eq.${root},metadata->>delivery_of.eq.${root})`, status: 'neq.archived', select: 'id,status' });
+  if (family.some((p) => p.status === 'published')) throw new Error('Esta peça já foi publicada em uma das contas e permanece no histórico. Para mudar o conteúdo, crie outra peça.');
+  for (const p of family) if (p.status === 'scheduled') await unschedule(p.id);
+  const main = await db.selectOne<UserPost>('user_posts', { id: `eq.${root}` });
+  if (!main) throw new Error('A peça original não foi encontrada.');
+  const back = { status: 'pending_approval' as const, approved_version: null, image_approved: false, image_status: 'pending' as const };
+  const copies = family.filter((p) => p.id !== root).map((p) => p.id);
+  if (copies.length) await db.update('user_posts', { id: `in.(${copies.join(',')})` }, back);
+  // Sem a confirmação antiga, as contas são conferidas de novo com o material novo.
+  const { destinations_confirmed: _confirmed, destination_material_hash: _hash, edited_after_approval: _edited, scheduled_outdated: _outdated, ...metadata } = (main.metadata ?? {}) as Record<string, unknown>;
+  await db.update('user_posts', { id: `eq.${root}` }, { ...back, metadata });
+  return root;
+}

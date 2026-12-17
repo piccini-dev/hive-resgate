@@ -450,7 +450,11 @@ export function useEditor({ width, height, background = '#FFFFFF', pickAllLayers
     const c = fabricRef.current;
     const obj = c?.getActiveObject();
     if (!c || !obj) return;
-    obj.set(patch);
+    // Com um trecho do texto selecionado, a cor vale só para ele; sem seleção, para o texto todo.
+    if (Object.keys(patch).join() === 'fill' && obj instanceof fabric.IText && obj.isEditing && obj.selectionStart !== obj.selectionEnd) {
+      obj.setSelectionStyles(patch);
+      obj.set('dirty', true);
+    } else obj.set(patch);
     obj.setCoords();
     if(pickAllLayers)syncCanvasConnections(c,obj);
     c.requestRenderAll();

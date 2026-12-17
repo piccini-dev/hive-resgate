@@ -384,6 +384,22 @@ export async function proposeWholePage(post:UserPost,units:PostUnit[],unit:PostU
   return prepareCanvasCandidate(post,unit,{...state,fabricJson:final},instruction,'Somente os textos desta página e de seu diagrama mudam. Confira a composição. A legenda e as demais páginas permanecem preservadas.');
 }
 
+/** Comentário sobre a proposta na tela: a Hive revisa a própria proposta, que ainda não foi aplicada. */
+export async function reviseProposal(post:UserPost,units:PostUnit[],unit:PostUnit,current:UnitCandidate,note:string):Promise<UnitCandidate> {
+  const shown=current.proposal?.units?.find(u=>u.id===unit.id);
+  if(!shown)throw new Error('Esta proposta não pode ser revisada. Descarte e peça outra.');
+  const draft={...unit,...shown} as PostUnit;
+  if(!shown.fabric_json){
+    const [manual]=await textOptions(post,unit,note,{title:draft.title??'',body:draft.body??''});
+    return proposeText(post,units,{scope:'units',unitIds:[unit.id],instruction:note,manual});
+  }
+  const next=await proposeWholePage(post,units,draft,{fabricJson:shown.fabric_json as object,dataUrl:shown.rendered_url??''},note);
+  // O banco compara com a página gravada: o que a primeira proposta já mudava continua autorizado.
+  const mutable_paths=[...new Set([...current.mutable_paths,...next.mutable_paths])];
+  const [saved]=await db.update<UnitCandidate>('piece_candidates',{id:`eq.${next.id}`},{mutable_paths});
+  return saved??next;
+}
+
 // ---------------- exportação (mesmo pacote aprovado) ----------------
 async function fetchBlob(url: string): Promise<Blob> {
   const r = await fetch(url, { cache: 'no-store' });

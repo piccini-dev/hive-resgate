@@ -3,6 +3,11 @@ import type { DistributionPrefs, SocialAccount, UserPost } from '@/types';
 export const deliveryRoot = (post: Pick<UserPost,'id'|'metadata'>): string =>
   typeof post.metadata?.delivery_of === 'string' && post.metadata.delivery_of ? post.metadata.delivery_of : post.id;
 
+/** Depois de aprovar: peça da produção confere as contas primeiro; as demais vão direto para a agenda. */
+export const afterApproval = (post: UserPost): string =>
+  post.status === 'approved' && post.metadata?.production_flow === 'base_v2' && !post.metadata?.delivery_of && post.campaign_id && post.cycle_id
+    ? `/producao?campaign=${post.campaign_id}&cycle=${post.cycle_id}&view=destinations` : `/agenda?focus=${post.id}`;
+
 export function defaultDestinations(platform: string, accounts: SocialAccount[], prefs?: DistributionPrefs | null, campaignAccounts: string[] = []): string[] {
   const compatible = accounts.filter(a=>a.platform===platform&&a.status==='connected');
   const ids = prefs?.default_account_ids ?? (campaignAccounts.length ? campaignAccounts : compatible.map(a=>a.id));

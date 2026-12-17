@@ -16,7 +16,8 @@ export function quoteFromCanvas(value: unknown): string | undefined {
   function visit(node: unknown) {
     if (!node || typeof node !== 'object') return;
     const item = node as { name?: string; text?: string; beeSlot?: { content_key?: string }; objects?: unknown[] };
-    if ((item.name === 'bee-quote' || item.beeSlot?.content_key === 'quote') && typeof item.text === 'string') found.push(item.text);
+    // 'headline' é o texto principal das artes da Hive; 'bee-quote', o dos modelos antigos.
+    if ((item.name === 'bee-quote' || item.name === 'headline' || item.beeSlot?.content_key === 'quote') && typeof item.text === 'string') found.push(item.text);
     item.objects?.forEach(visit);
   }
   visit(value);
@@ -24,8 +25,11 @@ export function quoteFromCanvas(value: unknown): string | undefined {
 }
 
 export function canvasTextPatch(value: unknown, previous: Record<string, unknown> | null | undefined) {
-  const quote = quoteFromCanvas(value);
-  return quote === undefined ? {} : { carousel_text: { ...previous, quote } };
+  // As quebras de linha na arte são da composição, não da frase.
+  const flat = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const found = quoteFromCanvas(value);
+  if (found === undefined || flat(found) === flat(previous?.quote)) return {};
+  return { carousel_text: { ...previous, quote: flat(found) } };
 }
 
 /** Uma falha não envenena as próximas operações de salvamento. */

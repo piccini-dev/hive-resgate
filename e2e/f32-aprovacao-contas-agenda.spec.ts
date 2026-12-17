@@ -42,6 +42,30 @@ test.describe('F32 · aprovação, contas e distribuição diária',()=>{
     return {acc,camp,cycle,ids};
   }
 
+  test('voltar para revisão pela cópia agendada desfaz a agenda nas duas contas e abre a original',async({page})=>{
+    const acc=await accounts(),when=new Date(Date.now()+3*86400000).toISOString();
+    const base={platform:'instagram',format:'image',status:'scheduled',scheduled_date:when,title:'Peça nas duas contas',caption:'L',carousel_text:{quote:'Peça nas duas contas'},rendered_slides:{slide1:IMG}};
+    const root=await seed('user_posts',{...base,account_id:acc.a,metadata:{destinations_confirmed:true,destination_account_id:acc.a}});
+    const copy=await seed('user_posts',{...base,account_id:acc.b,metadata:{delivery_of:root,destinations_confirmed:true,destination_account_id:acc.b}});
+    await page.goto('/posts/'+copy);page.once('dialog',d=>void d.accept());
+    await page.getByTestId('reopen-for-review').click();
+    await expect(page).toHaveURL(new RegExp('/posts/'+root+'$'),{timeout:30000});
+    await expect(page.getByTestId('editor-next')).toHaveText('Aprovar e seguir');
+    const rows=await sql<{status:string;scheduled_date:string|null;image_approved:boolean}>(`select status,scheduled_date,image_approved from user_posts where id in ('${root}','${copy}')`);
+    expect(rows).toEqual([1,2].map(()=>({status:'pending_approval',scheduled_date:null,image_approved:false})));
+    expect((await sql<{ok:boolean}>(`select not (metadata ? 'destinations_confirmed') ok from user_posts where id='${root}'`))[0].ok).toBe(true);
+  });
+
+  test('voltar para revisão é recusado quando uma das contas já publicou, e nada muda',async({page})=>{
+    const acc=await accounts(),base={platform:'instagram',format:'image',title:'Já saiu em uma conta',caption:'L',carousel_text:{quote:'Já saiu em uma conta'},rendered_slides:{slide1:IMG}};
+    const root=await seed('user_posts',{...base,status:'approved',account_id:acc.a});
+    await seed('user_posts',{...base,status:'published',published_at:new Date().toISOString(),account_id:acc.b,metadata:{delivery_of:root}});
+    await page.goto('/posts/'+root);page.once('dialog',d=>void d.accept());
+    await page.getByTestId('reopen-for-review').click();
+    await expect(page.getByText('já foi publicada em uma das contas')).toBeVisible();
+    expect((await sql<{status:string}>(`select status from user_posts where id='${root}'`))[0].status).toBe('approved');
+  });
+
   test('seguir com peça pendente: só a aprovada vai para contas e agenda; o rascunho fica guardado',async({page})=>{
     const f=await destinations(page,1);
     await expect(page.getByTestId('destination-piece')).toHaveCount(1);

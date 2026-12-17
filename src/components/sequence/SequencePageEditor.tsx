@@ -9,7 +9,7 @@ import { PagePartPanel } from './PagePartPanel';
 import { pageElements } from '@/lib/sequence/pageRevision';
 import type { EditorSnapshot } from '@/lib/editorSnapshot';
 import { editablePage } from '@/lib/sequence/editing';
-import { applyUnitCandidate, discardUnitCandidate, proposeCoverImage, proposePageVisual, proposePagePart, proposePagePartWithHive, proposeWholePage, proposeDiagramOrganization, proposeText, renderPending, savePageCanvas, textOptions, type TextOption, type UnitCandidate } from '@/lib/sequence/service';
+import { applyUnitCandidate, discardUnitCandidate, proposeCoverImage, proposePageVisual, proposePagePart, proposePagePartWithHive, proposeWholePage, proposeDiagramOrganization, proposeText, renderPending, reviseProposal, savePageCanvas, textOptions, type TextOption, type UnitCandidate } from '@/lib/sequence/service';
 import { VisualTemplateGallery } from '@/components/pieces/VisualTemplateGallery';
 import { imageKind } from '@/lib/campaign/produce';
 import { loadHiveDesign } from '@/lib/hive/loadDesign';
@@ -23,6 +23,7 @@ export function SequencePageEditor({piece,units,unit,initialMode,onClose,onSaved
   const [mode,setMode]=useState(initialMode),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
   const [title,setTitle]=useState(unit.title??''),[body,setBody]=useState(unit.body??''),[instruction,setInstruction]=useState('');
   const [candidate,setCandidate]=useState<UnitCandidate|null>(null);
+  const [note,setNote]=useState('');
   const [draft,setDraft]=useState<EditorSnapshot|null>(null),[beforePreview,setBeforePreview]=useState<string|null>(null);
   const [manualText,setManualText]=useState(false);
   // Opções de texto da Hive (até 3) e a opção de onde o produtor quer partir no próximo pedido.
@@ -108,7 +109,11 @@ export function SequencePageEditor({piece,units,unit,initialMode,onClose,onSaved
           <div><p className="mb-2 text-sm">Proposta</p>{proposed?.rendered_url&&<img src={proposed.rendered_url} className="max-h-96 rounded border" alt="Visual proposto"/>}<p className="font-semibold">{proposed?.title??unit.title}</p><p className="whitespace-pre-wrap text-sm">{proposed?.body??unit.body}</p></div>
         </div>
         {candidate.impact&&<p className="text-sm text-muted-foreground">{candidate.impact}</p>}
-        <div className="flex gap-2"><Button variant="accent" disabled={busy} onClick={()=>void apply()}>{busy?<Loader2 className="h-4 w-4 animate-spin"/>:null}Aplicar nesta página</Button><Button variant="outline" disabled={busy} onClick={()=>void run(async()=>{await discardUnitCandidate(candidate);setCandidate(null);})}>Descartar proposta</Button></div>
+        <div className="flex gap-2"><Button variant="accent" disabled={busy} onClick={()=>void apply()}>{busy?<Loader2 className="h-4 w-4 animate-spin"/>:null}Aplicar nesta página</Button><Button variant="outline" disabled={busy} onClick={()=>void run(async()=>{await discardUnitCandidate(candidate);setCandidate(null);setNote('');})}>Descartar proposta</Button></div>
+        {proposed&&<div className="space-y-2 border-t pt-3">
+          <label className="block space-y-1 text-sm">Quase isso? Diga o que mudar nesta proposta<Textarea aria-label="Comentário sobre a proposta" rows={2} placeholder="Ex.: gostei do formato, mas deixe o título mais direto." value={note} disabled={busy} onChange={e=>setNote(e.target.value)}/></label>
+          <Button variant="outline" disabled={busy||!note.trim()} onClick={()=>void run(async()=>{const next=await reviseProposal(piece,units,unit,candidate,note.trim());await discardUnitCandidate(candidate).catch(()=>{});setCandidate(next);setNote('');})}>Pedir outra proposta</Button>
+        </div>}
       </section>:mode==='canvas'?<>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="accent" disabled={busy||!unit.fabric_json||!canvasReady} onClick={()=>void run(async()=>{const s=capture.current?.();if(!s)throw new Error('A arte ainda está carregando. Aguarde antes de salvar.');const p=await savePageCanvas(piece,unit,s);await onSaved(p);onClose();})}>{busy?<Loader2 className="h-4 w-4 animate-spin"/>:null}Salvar esta página</Button>

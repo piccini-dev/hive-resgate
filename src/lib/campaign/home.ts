@@ -66,7 +66,7 @@ export function pendingItems(d: HomeData): PendingItem[] {
     out.push({ ...rest, dueLabel: dueLabel(p.due, today, verb), urgent: !!p.due && differenceInCalendarDays(parseISO(p.due), today) <= 1 });
   };
   const livePieces = d.posts.filter((p) => p.status !== 'archived');
-  const groupsPending = (ps: UserPost[]) => new Set(ps.filter((p) => p.status === 'pending_approval').map((p) => p.alternative_group ?? p.id)).size;
+  const groupsPending = (ps: UserPost[]) => new Set(ps.filter((p) => p.status === 'pending_approval' && !p.metadata?.delivery_of).map((p) => p.alternative_group ?? p.id)).size;
 
   for (const camp of d.campaigns.filter(LIVE_CAMPAIGN)) {
     const cycles = d.cycles.filter((c) => c.campaign_id === camp.id).sort((a, b) => a.idx - b.idx);
@@ -138,7 +138,7 @@ export function pendingItems(d: HomeData): PendingItem[] {
 
   // Histórico (antes da campanha): posts parados na aprovação. "Fora de ciclo"
   // = histórico (depois do cutover eles ganham conteúdo, mas não ciclo).
-  const legacy = livePieces.filter((p) => !p.cycle_id);
+  const legacy = livePieces.filter((p) => !p.cycle_id && !p.metadata?.delivery_of);
   const text = legacy.filter(isTextPending);
   if (text.length) push({ id: 'legacy_text', kind: 'legacy_text', eyebrow: 'Posts anteriores', title: `${text.length} ${text.length === 1 ? 'post aguardando' : 'posts aguardando'} aprovação de texto`, body: 'Título e legenda ainda não aprovados — retome de onde parou.', due: null, cta: 'Revisar', to: '/posts/novo?retomar=1' });
   const design = legacy.filter((p) => p.status === 'pending_approval' && !isTextPending(p));
