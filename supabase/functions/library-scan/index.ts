@@ -115,11 +115,11 @@ async function synthesisTick(): Promise<number> {
     const prompt=territoryPrompt(claim.input);
     const [setting]=await rest<Row[]>(`/user_settings?user_id=eq.${claim.user_id}&select=gemini_api_key`);
     const key=setting?.gemini_api_key;
-    if(!prompt){ await finish('rejected');return 0; }
+    if(!prompt){ await finish('rejected',{reason:'invalid_input'});return 0; }
     if (typeof key !== 'string' || !key.trim()) { await finish('failed'); return 0; }
     const body=JSON.stringify({systemInstruction:{parts:[{text:prompt.sys}]},contents:[{role:'user',parts:[{text:prompt.usr}]}],
       generationConfig:{temperature:0.2,maxOutputTokens:TERRITORY_MAX_OUTPUT,responseMimeType:'application/json'}});
-    if(new TextEncoder().encode(body).length>65000){ await finish('rejected'); return 0; }
+    if(new TextEncoder().encode(body).length>65000){ await finish('rejected',{reason:'request_too_large'}); return 0; }
     const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
       method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body,signal:AbortSignal.timeout(45000)
     });
@@ -129,11 +129,13 @@ async function synthesisTick(): Promise<number> {
     outputTokens=json.usageMetadata?.candidatesTokenCount??null;
     await logUsage({userId:claim.user_id,provider:'gemini',product:'text',model,tokens_input:inputTokens??undefined,tokens_output:outputTokens??undefined,metadata:{fn:'library-scan',action:'conceptual_synthesis',run_id:claim.run_id}});
     const text=json.candidates?.[0]?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('')??'';
-    if(json.candidates?.[0]?.finishReason==='MAX_TOKENS') { await finish('rejected'); return 0; }
+    if(json.candidates?.[0]?.finishReason==='MAX_TOKENS') { await finish('rejected',{reason:'max_tokens'}); return 0; }
+    if(!text.trim()) { await finish('rejected',{reason:'empty_response'}); return 0; }
     let decoded: unknown;
-    try { decoded=parseJsonLoose<unknown>(text); } catch { await finish('rejected'); return 0; }
-    const {state,proposal}=classifyOpportunity(decoded,claim.input);
-    return (await finish(state,proposal)) ? 1 : 0;
+    try { decoded=parseJsonLoose<unknown>(text); } catch { await finish('rejected',{reason:'invalid_json'}); return 0; }
+    const {state,proposal,reason}=classifyOpportunity(decoded,claim.input);
+    // Salva somente o código enumerado quando rejeitado, sem texto bruto ou fontes.
+    return (await finish(state,state==='rejected'?{reason}:proposal)) ? 1 : 0;
   } catch(e) {
     console.warn('[library-scan] síntese',safeError(e));
     await finish('failed').catch(()=>undefined);

@@ -45,3 +45,28 @@ test('fila vazia não invoca modelo, distingue abstenção, espera e rejeição'
  expect(classifyOpportunity({territory:{...good.territory,target:null,conflict:false}},input).state).toBe('proposed');
  expect(classifyOpportunity({territory:{...good.territory,target:'b1'}},input).proposal?.conflict).toBe(true);
 });
+
+test('lote de 16 fontes admite selecionar apenas as 6 que formam uma tese',()=>{
+ const extended={...input,sources:[...input.sources,...Array.from({length:10},(_,i)=>({id:'extra'+i,document_id:'doc-extra'+i,title:'Fonte adicional '+i,summary:'Material complementar '+i,kind:'dado'}))]};
+ expect(territoryPrompt(extended)?.sys).toContain('não todos os IDs da entrada');
+ expect(classifyOpportunity({territory:{...good.territory,target:null,conflict:false}},extended)).toMatchObject({state:'proposed',reason:null});
+ expect(classifyOpportunity({territory:{...good.territory,target:null,ids:extended.sources.map(s=>s.id)}},extended)).toEqual({state:'rejected',proposal:null,reason:'source_count'});
+});
+
+test('rejeições explicáveis não devolvem fontes ou texto rejeitado',()=>{
+ const classify=(patch:Record<string,unknown>)=>classifyOpportunity({territory:{...good.territory,target:null,...patch}},input);
+ for(const [patch,reason] of [
+  [{title:'curto'},'title_length'],
+  [{thesis:'curta'},'thesis_length'],
+  [{distinction:'curta'},'distinction_length'],
+  [{title:input.bases[0].title},'duplicate_title_or_thesis'],
+  [{ids:['inventado',...good.territory.ids.slice(1)]},'source_ids'],
+  [{subthemes:good.territory.subthemes.slice(0,1)},'subtheme_count'],
+  [{subthemes:good.territory.subthemes.map((s,i)=>i===2?{...s,ids:['d0','d1']}:s)},'subtheme_coverage'],
+  [{applications:['a','b','c']},'applications'],
+  [{target:'fora'},'invalid_target']
+ ] as const) expect(classify(patch)).toEqual({state:'rejected',proposal:null,reason});
+ expect(classifyOpportunity({territory:null,outcome:'none'},input)).toEqual({state:'none',proposal:null,reason:null});
+ expect(classifyOpportunity({territory:null,outcome:'waiting'},input)).toEqual({state:'waiting',proposal:null,reason:null});
+ expect(classifyOpportunity(null,input)).toEqual({state:'rejected',proposal:null,reason:'response_shape'});
+});
