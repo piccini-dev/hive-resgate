@@ -17,7 +17,7 @@ export async function cycleProductionContext(userId: string, cycleId: string) {
   const [campaign] = await fetchRest<Row[]>(`/campaigns?id=eq.${cycle.campaign_id}&user_id=eq.${userId}&select=*`);
   if (!campaign) throw new Error('Campanha não encontrada.');
   // The avulso container is shared; the selected voice belongs to its individual idea/cycle.
-  const [idea] = campaign.metadata?.kind==='avulso' ? await fetchRest<Row[]>(`/ideas?cycle_id=eq.${cycleId}&user_id=eq.${userId}&profile_id=not.is.null&select=profile_id&limit=1`) : [];
+  const [idea] = campaign.metadata?.kind==='avulso' ? await fetchRest<Row[]>(`/ideas?cycle_id=eq.${cycleId}&user_id=eq.${userId}&profile_id=not.is.null&select=profile_id&order=created_at.asc,id.asc&limit=1`) : [];
   const ctx = await resolveAndSnapshot(userId, { campaign_id: campaign.id, profile_id: campaign.profile_id ?? idea?.profile_id });
   if (!ctx?.snapshot_id) throw new Error('Defina e confirme a voz e o contexto antes de propor os posts.');
   return { cycle, campaign, ctx };

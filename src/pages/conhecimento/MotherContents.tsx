@@ -14,7 +14,7 @@ import { developIdeas, reviseWithHive } from '@/lib/campaign/develop';
 import { campaignApi, contentApi, cycleApi, ideaApi } from '@/lib/campaignApi';
 import { identityApi } from '@/lib/identityApi';
 import { db } from '@/lib/db';
-import { discoveryApi } from '@/lib/discoveryApi';
+import { discoveryApi, stockPages } from '@/lib/discoveryApi';
 import { freeDiscoveries, motherStock } from '@/lib/campaign/stock';
 import type { Content, ContentBody, Idea } from '@/types';
 import type { DiscoveryAvailability, DiscoveryState, KnowledgeDiscovery } from '@/types/discovery';
@@ -43,6 +43,7 @@ export function MotherContents() {
   async function load() {
     const request=++revision.current;
     setFailed(false);setStockFailed(false);
+    void stockPages<{content_id:string;profile_id:string}>('concept_access_161',{select:'content_id,profile_id',order:'content_id.asc,profile_id.asc'}).then(rows=>{if(request===revision.current)setAccess(rows)}).catch(()=>{});
     const [catalog,inventory]=await Promise.allSettled([baseApi.catalog(),Promise.all([discoveryApi.list(),discoveryApi.availability()])]);
     if(request!==revision.current)return;
     if(catalog.status==='rejected'){setFailed(true);return}
@@ -61,7 +62,7 @@ export function MotherContents() {
       setStock(null);setStockFailed(true);
     }
     setEntries(catalog.value);
-    void db.select<{content_id:string;profile_id:string}>('concept_access_161',{select:'content_id,profile_id'}).then(rows=>{if(request===revision.current)setAccess(rows)}).catch(()=>{});
+
   }
   useEffect(() => { void load(); void identityApi.profiles().then(ps => {setNames(Object.fromEntries(ps.map(p=>[p.id,p.name])));setProfile(current => current ?? ps.find(p => p.is_default)?.id ?? ps[0]?.id ?? null)}).catch(() => {}); }, []);
   async function act(fn: () => Promise<void>) { if (busy) return; setBusy(true); try { await fn(); } catch(e) { toast.error((e as Error).message); } finally { setBusy(false); } }

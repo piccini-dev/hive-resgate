@@ -61,7 +61,10 @@ const titleWords = (title: string) => new Set(title.normalize('NFD').replace(/[\
 export function sameMaterial(a: string, b: string): boolean {
   const x = titleWords(a), y = titleWords(b);
   const shared = [...x].filter(w => y.has(w)).length;
-  return shared > 0 && shared / Math.min(x.size, y.size) >= 0.5;
+  const shorter=Math.min(x.size,y.size);
+  // Palavra temática isolada não identifica uma contribuição. Só títulos
+  // com sobreposição forte (ou os mesmos termos) são quase duplicatas.
+  return shorter>0 && ((shared===x.size&&shared===y.size)||(shared>=2&&shared/shorter>=2/3));
 }
 /** Até n materiais sem quase-duplicata entre si nem de `avoid` (títulos já usados ou gastos). */
 export function distinctMaterial<T extends { title: string }>(list: readonly T[], n: number, avoid: readonly string[] = []): T[] {

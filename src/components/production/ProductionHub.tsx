@@ -52,7 +52,7 @@ export function ProductionHub(props: Props) {
   const pending = pendingProduction(pieces);
   // Estoque: mães validados (última versão validada) + os já adotados no ciclo (versão congelada), com o material livre de cada um.
   async function loadStock() {
-    const ideaProfile=campaign.metadata?.kind==='avulso'?props.ideas.find(i=>i.cycle_id===cycle.id&&i.profile_id)?.profile_id:null;
+    const ideaProfile=campaign.metadata?.kind==='avulso'?(await db.select<{profile_id:string}>('ideas',{cycle_id:'eq.'+cycle.id,profile_id:'not.is.null',select:'profile_id',order:'created_at.asc,id.asc',limit:'1'}))[0]?.profile_id:null;
     const effectiveProfile=campaign.profile_id??ideaProfile??(await edge.sequenceScript<{profile_id:string}>({action:'production_context',cycle_id:cycle.id})).profile_id;
     if(!effectiveProfile)throw new Error('Não foi possível confirmar o perfil do estoque.');
     const [catalog, inCycle, free, found, access] = await Promise.all([

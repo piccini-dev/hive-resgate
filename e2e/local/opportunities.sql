@@ -1,7 +1,7 @@
 -- Apenas ambiente local com catálogo sintético, tudo revertido ao final.
 begin;
 do $$
-declare u uuid; b uuid; doc uuid; i int; job jsonb; aid uuid; proposal jsonb; did uuid; base uuid; v uuid; ids jsonb; prior uuid; legacy uuid; voice uuid;
+declare u uuid; b uuid; doc uuid; i int; job jsonb; aid uuid; proposal jsonb; did uuid; base uuid; v uuid; ids jsonb; prior uuid; legacy uuid; voice uuid; lv uuid; other_brand uuid; other_emitter uuid; other_front uuid; other_voice uuid; target_campaign uuid; target_cycle uuid; allowed_campaign uuid; allowed_cycle uuid;
 begin
  select s.user_id,br.id into u,b from public.user_settings s
  join public.workspace_members wm on wm.user_id=s.user_id and wm.role<>'viewer'
@@ -63,7 +63,7 @@ begin
  insert into public.contents(user_id,title,status,validation_format,body,profile_id,metadata)
   values(u,'Mãe anterior ao contrato','validated','knowledge_base',jsonb_build_object('frase','Tese sintética','texto','Base legada'),voice,'{"purpose":"knowledge_base"}') returning id into legacy;
  insert into public.content_base_versions(content_id,user_id,ordinal,body,status)
-  values(legacy,u,1,jsonb_build_object('frase','Tese sintética','texto','Base legada'),'validated');
+  values(legacy,u,1,jsonb_build_object('frase','Tese sintética','texto','Base legada'),'validated') returning id into lv;
  if (select count(*) from public.concept_access_161 where content_id=legacy)<>(select count(*) from public.communication_profiles where brand_id=b and status='active')
   or exists(select from public.concept_access_161 where content_id=legacy and brand_id<>b)
   then raise exception 'Acesso legado não respeita a marca'; end if;
