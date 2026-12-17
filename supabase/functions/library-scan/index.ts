@@ -118,7 +118,7 @@ async function synthesisTick(): Promise<number> {
     if(!prompt){ await finish('rejected',{reason:'invalid_input'});return 0; }
     if (typeof key !== 'string' || !key.trim()) { await finish('failed'); return 0; }
     const body=JSON.stringify({systemInstruction:{parts:[{text:prompt.sys}]},contents:[{role:'user',parts:[{text:prompt.usr}]}],
-      generationConfig:{temperature:0.2,maxOutputTokens:TERRITORY_MAX_OUTPUT,responseMimeType:'application/json'}});
+      generationConfig:{temperature:0.2,maxOutputTokens:TERRITORY_MAX_OUTPUT,responseMimeType:'application/json',responseSchema:prompt.schema}});
     if(new TextEncoder().encode(body).length>65000){ await finish('rejected',{reason:'request_too_large'}); return 0; }
     const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
       method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body,signal:AbortSignal.timeout(45000)

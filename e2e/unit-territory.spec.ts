@@ -118,3 +118,16 @@ test('a união das referências preserva limites e diversidade originais',()=>{
  expect(prepareOpportunity({...localInput,sources:[...localInput.sources,localInput.sources[0]]})).toBeNull();
  expect(request.classify({territory:{...localResponse,thesis:'curta'}})).toEqual({state:'rejected',proposal:null,reason:'thesis_length'});
 });
+test('a resposta só aceita as referências do lote; sem bases, o destino não leva lista vazia',()=>{
+ const territory=(i:TerritoryInput)=>prepareOpportunity(i)!.schema.properties.territory.properties as unknown as {target:{enum?:string[]};subthemes:{items:{properties:{ids:{items:{enum:string[]}}}}}};
+ expect(territory(localInput).subthemes.items.properties.ids.items.enum).toEqual(Array.from({length:16},(_,i)=>'S'+(i+1)));
+ expect(territory(localInput).target.enum).toEqual(Array.from({length:12},(_,i)=>'B'+(i+1)));
+ expect(territory({...localInput,bases:[]}).target).not.toHaveProperty('enum');
+});
+test('código interno do lote não chega ao texto da tese',()=>{
+ const request=prepareOpportunity(localInput)!;
+ const result=request.classify({territory:{...localResponse,thesis:good.territory.thesis+' Ao aprofundar a base B4, a tese avança.',distinction:good.territory.distinction+' Difere de cultura (B1) e de prontidão (bases B2 e B3).'}});
+ expect(result.proposal?.thesis).toContain('a base “Base conceitual 3”, a tese avança.');
+ expect(result.proposal?.distinction).toContain('Difere de cultura e de prontidão.');
+ expect(JSON.stringify([result.proposal?.thesis,result.proposal?.distinction])).not.toMatch(/\b[SBD]\d+\b/);
+});
