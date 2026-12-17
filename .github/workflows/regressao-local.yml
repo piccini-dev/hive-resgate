@@ -33,7 +33,7 @@ jobs:
       SPECS: >-
         ${{ (github.event_name == 'workflow_dispatch' && inputs.specs) ||
             (github.event.label.name == 'validar:local:final' && '--final') ||
-            (github.event.label.name == 'validar:local:alvos' && 'e2e/f34-marcas-contexto.spec.ts e2e/f17-minha-identidade.spec.ts e2e/f19-isolamento.spec.ts') ||
+            (github.event.label.name == 'validar:local:alvos' && 'e2e/f34-marcas-contexto.spec.ts e2e/f17-minha-identidade.spec.ts e2e/f19-isolamento.spec.ts e2e/f30-acervo-departamentos.spec.ts e2e/f35-estoque-vivo.spec.ts') ||
             (github.event.label.name == 'validar:local:estabilidade' && 'e2e/f34-marcas-contexto.spec.ts --grep=atrasada|erro.de.cadastro|dois.envios|falha.de.leitura|troca.cancelada --repeat-each=3') ||
             (github.event.label.name == 'validar:local:diagnostico' && 'e2e/f1-contas.spec.ts e2e/f12-marcos-photo.spec.ts e2e/f23-fundacao-e2.spec.ts e2e/f29-bases-producao.spec.ts e2e/f4-desenvolvimento.spec.ts e2e/f26-navegacao-e5.spec.ts e2e/f27-olhar-bee.spec.ts --max-failures=5') || '' }}
     steps:
