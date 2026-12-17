@@ -177,3 +177,7 @@ A análise exige synthesis_enabled e os orçamentos daily_calls_161 e daily_toke
 No modo assistido a decisão é humana. Nos demais, exigir oito aprovações (equilibrado) ou cinco (autônomo) nas dez últimas avaliações da marca, tema e ação em 90 dias, sem ajustes, recusas ou reversões. Exigir três fontes originais, ausência de conflito e no máximo uma incorporação automática por 24 horas. Manter casos duvidosos para revisão.
 
 Aplicar banco antes do worker e da interface, mediante autorização. Validar com orçamentos zerados antes de liberar gastos. Para reverter, pausar a análise, aguardar tentativas em curso, restaurar os clientes e aplicar supabase/rollback/20261216000010_opportunities.sql. A reversão operacional conserva tabelas, versões e proteção das decisões novas. Reaplicar a migração para retomar.
+
+## #163 — Diagnóstico da síntese
+
+A entrada pode conter até 16 referências; a resposta escolhe de 6 a 12 e os subtemas cobrem exatamente esse subconjunto. O prompt explicita os mesmos limites do parser. Rejeições no worker persistem somente o código enumerado em `concept_attempts.result.reason`, sem resposta bruta ou texto das fontes. Abstenção e espera continuam desfechos distintos. O diagnóstico não modifica tentativas anteriores, critérios de qualidade, orçamento, versões, escopo da marca ou produção editorial.
