@@ -58,7 +58,10 @@ async function stockSetup() {
   const d1 = await seedDiscovery(doc, { title: 'Reunião que terminou sem decisão', kind: 'caso', tags: ['decisao'], content_id: mother.id, chunk: 0 });
   const d2 = await seedDiscovery(doc, { title: 'Autonomia pede contexto', kind: 'conceito', tags: ['autonomia'], content_id: mother.id, chunk: 1 });
   const target = await seedCampaign({ weeks: 1, name: 'Campanha do estoque', accountIds: [f.accounts.instagram] });
-  await sql(`update campaigns set metadata='{"content_source":"archive"}' where id='${target.id}'`);
+  const [voice]=await sql<{id:string}>(`select id from communication_profiles where brand_id='${BEE}' and status='active' order by is_default desc,id limit 1`);
+  if(!voice)throw new Error('Fixture sem perfil ativo');
+  await sql(`update campaigns set metadata='{"content_source":"archive"}',profile_id='${voice.id}' where id='${target.id}'`);
+  await sql(`update contents set profile_id='${voice.id}' where id='${mother.id}'`);
   return { ...f, mother, doc, d1, d2, target, cycle: target.cycleIds[0] };
 }
 // sequence-script no formato do fluxo do estoque. A geração da peça ('image') falha de propósito:

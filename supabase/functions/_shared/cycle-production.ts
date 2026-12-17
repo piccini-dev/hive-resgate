@@ -1,7 +1,7 @@
 // Campaign-wide recommendation only: no post/account/schedule is created here.
 import { callGeminiJson, fetchRest } from './gemini.ts';
 import { loadBeeContext, renderBrain } from './bee-context.ts';
-import { contextBlock, emitterHasPhotos, resolveAndSnapshot, userBrandScope } from './context.ts';
+import { contextBlock, emitterHasPhotos, resolveAndSnapshot, brandScope } from './context.ts';
 import { logUsage } from './security.ts';
 import { ProductionValidationError, distinctMaterial, publishedByBase, usableProductionProposals, weekObjective } from './production-novelty.ts';
 import { memoryText } from './memory-text.ts';
@@ -29,21 +29,21 @@ async function pages(path: string) {
     if (page.length < 500) return rows;
   }
 }
-async function motherStock(userId: string, profileId: string | null, cycleId: string) {
+async function motherStock(userId: string, profileId: string, cycleId: string) {
   // Material sem lista de ids na URL: com dezenas de mães, o in.(...) estoura o tamanho da requisição.
-  const [contents, versions, free, discoveries, shares, access] = await Promise.all([
-    fetchRest<Row[]>(`/contents?user_id=eq.${userId}&status=neq.discarded&select=id,title,editorial_slug,strategic_function,profile_id,metadata`),
-    fetchRest<Row[]>(`/content_base_versions?user_id=eq.${userId}&status=eq.validated&select=id,content_id,body&order=ordinal.desc`),
+  const [contents, versions, free, discoveries, access] = await Promise.all([
+    pages(`/contents?user_id=eq.${userId}&status=neq.discarded&select=id,title,editorial_slug,strategic_function,profile_id,metadata&order=id.asc`),
+    pages(`/content_base_versions?user_id=eq.${userId}&status=eq.validated&select=id,content_id,body&order=ordinal.desc,id.asc`),
     // Material reservado pelo próprio ciclo conta como livre: a nova aprovação substitui o lote.
     pages(`/discovery_availability?content_id=not.is.null&order=discovery_id.asc&user_id=eq.${userId}&or=(state.eq.livre,and(state.eq.reservada,reserved_cycle_id.eq.${cycleId}))&select=discovery_id`),
     pages(`/knowledge_discoveries?user_id=eq.${userId}&status=eq.active&content_id=not.is.null&select=id,title,summary,excerpt,kind,content_id&order=created_at.asc,id.asc`),
-    profileId ? fetchRest<Row[]>(`/mother_shares?user_id=eq.${userId}&profile_id=eq.${profileId}&select=content_id`) : [],
-    profileId ? fetchRest<Row[]>(`/concept_access_161?user_id=eq.${userId}&profile_id=eq.${profileId}&select=content_id`) : [],
+    pages(`/concept_access_161?user_id=eq.${userId}&profile_id=eq.${profileId}&select=content_id&order=content_id.asc`),
   ]);
   const latest = new Map<string, Row>();
   for (const v of versions) if (!latest.has(v.content_id)) latest.set(v.content_id, v);
-  // Mesmo filtro de voz do antigo seletor de bases: outro perfil só entra por compartilhamento explícito.
-  const mothers = contents.filter(c => latest.has(c.id) && (c.metadata?.origin === 'concept_161' ? access.some(a => a.content_id === c.id) : !profileId || !c.profile_id || c.profile_id === profileId || shares.some(s => s.content_id === c.id)));
+  // O mesmo contrato de acesso do seletor manual, pela marca do perfil resolvido.
+  const allowed=new Set(access.map(a=>a.content_id));
+  const mothers=contents.filter(c=>latest.has(c.id)&&allowed.has(c.id));
   const freeIds = new Set(free.map(f => f.discovery_id));
   // taken: títulos do material que já virou peça (ou está reservado); as descobertas irmãs não voltam como "novas".
   const material = new Map<string, Row[]>(), taken = new Map<string, string[]>();
@@ -55,14 +55,14 @@ async function motherStock(userId: string, profileId: string | null, cycleId: st
 }
 export async function recommendCycleProduction(userId: string, cycleId: string, apiKey: string, opts: { stock?: boolean } = {}) {
   const {cycle,campaign,ctx}=await cycleProductionContext(userId,cycleId);
-  const scope = await userBrandScope(userId);
+  const scope = brandScope(ctx);
   const [originals, uses, caps, variants, editorials, stock] = await Promise.all([
     opts.stock ? Promise.resolve([] as Row[]) : fetchRest<Row[]>(`/contents?cycle_id=eq.${cycleId}&user_id=eq.${userId}&status=eq.validated&select=id,title,body,editorial_slug,strategic_function`),
     fetchRest<Row[]>(`/content_base_uses?cycle_id=eq.${cycleId}&user_id=eq.${userId}&select=*,content:contents(id,title,editorial_slug,strategic_function),version:content_base_versions(body,status)`),
     fetchRest<Row[]>(`/format_capabilities?select=platform,format,min_units,max_units,notes`),
     fetchRest<Row[]>(`/design_variacoes?status=eq.frozen&ativo=eq.true&select=id,manifestacao_id,nome,operacao${scope}`),
     fetchRest<Row[]>(`/bee_editorials?select=id,slug,name,description,front_id${scope}`),
-    opts.stock ? motherStock(userId, campaign.profile_id ?? null, cycleId) : Promise.resolve(null),
+    opts.stock ? motherStock(userId, ctx.profile.id, cycleId) : Promise.resolve(null),
   ]);
   const permittedEditorials = editorials.filter((e) => (!e.front_id || e.front_id === ctx.front.id) && (!ctx.profile.narration_policy?.editorial_refs || ctx.profile.narration_policy.editorial_refs.includes(e.id)));
   const all = new Map(originals.map(c => [c.id, c]));

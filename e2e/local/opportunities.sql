@@ -1,7 +1,7 @@
 -- Apenas ambiente local com catálogo sintético, tudo revertido ao final.
 begin;
 do $$
-declare u uuid; b uuid; doc uuid; i int; job jsonb; aid uuid; proposal jsonb; did uuid; base uuid; v uuid; ids jsonb; prior uuid;
+declare u uuid; b uuid; doc uuid; i int; job jsonb; aid uuid; proposal jsonb; did uuid; base uuid; v uuid; ids jsonb; prior uuid; legacy uuid; voice uuid;
 begin
  select s.user_id,br.id into u,b from public.user_settings s
  join public.workspace_members wm on wm.user_id=s.user_id and wm.role<>'viewer'
@@ -58,4 +58,13 @@ begin
  if (select count(*) from public.content_base_versions where content_id=base)<>3 or
  (select body from public.content_base_versions where content_id=base and ordinal=3) is distinct from (select body from public.content_base_versions where id=v)
  then raise exception 'Reversão';end if;
-end $$;rollback;
+ select id into voice from public.communication_profiles where brand_id=b and status='active' order by id limit 1;
+ if voice is null then raise exception 'Perfil de teste ausente';end if;
+ insert into public.contents(user_id,title,status,validation_format,body,profile_id,metadata)
+  values(u,'Mãe anterior ao contrato','validated','knowledge_base',jsonb_build_object('frase','Tese sintética','texto','Base legada'),voice,'{"purpose":"knowledge_base"}') returning id into legacy;
+ insert into public.content_base_versions(content_id,user_id,ordinal,body,status)
+  values(legacy,u,1,jsonb_build_object('frase','Tese sintética','texto','Base legada'),'validated');
+ if (select count(*) from public.concept_access_161 where content_id=legacy)<>(select count(*) from public.communication_profiles where brand_id=b and status='active')
+  or exists(select from public.concept_access_161 where content_id=legacy and brand_id<>b)
+  then raise exception 'Acesso legado não respeita a marca'; end if;
+end $;rollback;

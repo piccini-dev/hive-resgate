@@ -39,7 +39,7 @@ export function MotherContents() {
   // O material é complementar: se falhar, o acervo continua utilizável.
   const revision=useRef(0);
   const [names,setNames]=useState<Record<string,string>>({});
-  const [shares,setShares]=useState<{content_id:string;profile_id:string}[]>([]);
+  const [access,setAccess]=useState<{content_id:string;profile_id:string}[]>([]);
   async function load() {
     const request=++revision.current;
     setFailed(false);setStockFailed(false);
@@ -61,7 +61,7 @@ export function MotherContents() {
       setStock(null);setStockFailed(true);
     }
     setEntries(catalog.value);
-    void db.select<{content_id:string;profile_id:string}>('mother_shares',{select:'content_id,profile_id'}).then(rows=>{if(request===revision.current)setShares(rows)}).catch(()=>{});
+    void db.select<{content_id:string;profile_id:string}>('concept_access_161',{select:'content_id,profile_id'}).then(rows=>{if(request===revision.current)setAccess(rows)}).catch(()=>{});
   }
   useEffect(() => { void load(); void identityApi.profiles().then(ps => {setNames(Object.fromEntries(ps.map(p=>[p.id,p.name])));setProfile(current => current ?? ps.find(p => p.is_default)?.id ?? ps[0]?.id ?? null)}).catch(() => {}); }, []);
   async function act(fn: () => Promise<void>) { if (busy) return; setBusy(true); try { await fn(); } catch(e) { toast.error((e as Error).message); } finally { setBusy(false); } }
@@ -175,7 +175,7 @@ export function MotherContents() {
       <Button variant="ghost" disabled={busy} onClick={() => { setCurrent(null); setParams({}); }}>Voltar ao acervo</Button>
       <h2 className="font-display text-xl font-semibold">{current.title}</h2>
       {stock && entries && current.status==="validated" && <KnowledgeCycle key={current.id} current={current} stock={stock} entries={entries} reload={load}/>}
-      <p className="text-xs text-muted-foreground">{current.metadata?.origin === 'concept_161' ? 'Acervo da marca' : names[current.profile_id??'']} · {current.status === 'validated' ? 'Validado' : isProposal(current) ? 'Proposto pela Hive · aguardando validação' : 'Rascunho · aguardando validação'}</p>
+      <p className="text-xs text-muted-foreground">{access.some(a=>a.content_id===current.id) ? 'Acervo da marca' : names[current.profile_id??'']} · {current.status === 'validated' ? 'Validado' : isProposal(current) ? 'Proposto pela Hive · aguardando validação' : 'Rascunho · aguardando validação'}</p>
       {body ? <><div className="space-y-1 text-sm"><label htmlFor="mother-summary">Síntese</label><Textarea id="mother-summary" value={body.frase ?? ''} disabled={busy} onChange={e => setBody({ ...body, frase: e.target.value })}/></div>
         <div className="space-y-1 text-sm"><label htmlFor="mother-development">Desenvolvimento</label><Textarea id="mother-development" rows={16} value={body.texto ?? ''} disabled={busy} onChange={e => setBody({ ...body, texto: e.target.value })}/></div>
         <Button disabled={busy || !body.texto?.trim()} onClick={() => void act(() => save(body))}>Salvar rascunho</Button><Button variant="ghost" disabled={busy} onClick={() => setBody(null)}>Cancelar edição</Button></> : <>
@@ -230,7 +230,7 @@ export function MotherContents() {
     <h2 className="font-semibold">Meus conteúdos mãe</h2>
     <div className="grid gap-3 md:grid-cols-2">{regular === null ? <Loader2 className="h-5 w-5 animate-spin" aria-label="Carregando o acervo"/> : regular.length === 0 ? <p className="text-sm text-muted-foreground">Seu acervo está pronto para receber o primeiro conteúdo mãe.</p> : regular.map(({content,version}) => <button key={content.id} disabled={busy} className="space-y-2 rounded-xl border bg-card p-4 text-left hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="mother-card" onClick={() => void act(() => open(content))}>
       <p className="font-semibold">{content.title}</p><p className="text-xs text-muted-foreground">{version ? `Validado · versão ${version.ordinal}` : 'Em elaboração'}</p><p className="line-clamp-3 text-sm text-muted-foreground">{version?.body.frase ?? content.body.frase}</p>
-      <p className="text-xs text-muted-foreground">{content.metadata?.origin==='concept_161' ? 'Acervo da marca' : [content.profile_id,...shares.filter(s=>s.content_id===content.id).map(s=>s.profile_id)].map(id=>names[id??'']).filter(Boolean).join(' · ')}</p>
+      <p className="text-xs text-muted-foreground">{access.some(a=>a.content_id===content.id) ? 'Acervo da marca' : names[content.profile_id??'']}</p>
       {stock&&<p className="text-xs">{new Set(stock.discoveries.filter(d=>d.content_id===content.id&&d.status==='active'&&d.document_id).map(d=>d.document_id)).size} fontes · {motherStock(content.id,stock.discoveries,stock.availability).usadas} referências usadas</p>}
       {stock && <p className={`text-xs font-medium ${motherStock(content.id, stock.discoveries, stock.availability).estado === 'vivo' ? 'text-accent' : 'text-muted-foreground'}`} data-testid="mother-stock">{stockLabel(content.id)}</p>}</button>)}</div></>}
   </div>;

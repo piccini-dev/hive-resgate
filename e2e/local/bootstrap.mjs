@@ -199,6 +199,9 @@ async function main() {
       const result=await contender.query('select public.claim_concept_161() as claim, pg_try_advisory_xact_lock(161,161) as acquired');
       if(result.rows[0].claim!==null || result.rows[0].acquired) throw Error('Reserva concorrente inválida');
     } finally { await db.query('rollback'); await contender.end(); }
+    for (const folder of ['migrations','rollback','migrations']) {
+      await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261217000100_editorial_intelligence_access.sql'),'utf8'));
+    }
     await db.query(await readFile(path.join(ROOT,'e2e/local/opportunities.sql'),'utf8'));
     await db.query("NOTIFY pgrst,'reload schema'");
     for(const id of ['media','design','packages']){
