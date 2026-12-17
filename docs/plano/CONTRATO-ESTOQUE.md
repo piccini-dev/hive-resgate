@@ -177,3 +177,11 @@ A análise exige synthesis_enabled e os orçamentos daily_calls_161 e daily_toke
 No modo assistido a decisão é humana. Nos demais, exigir oito aprovações (equilibrado) ou cinco (autônomo) nas dez últimas avaliações da marca, tema e ação em 90 dias, sem ajustes, recusas ou reversões. Exigir três fontes originais, ausência de conflito e no máximo uma incorporação automática por 24 horas. Manter casos duvidosos para revisão.
 
 Aplicar banco antes do worker e da interface, mediante autorização. Validar com orçamentos zerados antes de liberar gastos. Para reverter, pausar a análise, aguardar tentativas em curso, restaurar os clientes e aplicar supabase/rollback/20261216000010_opportunities.sql. A reversão operacional conserva tabelas, versões e proteção das decisões novas. Reaplicar a migração para retomar.
+
+## #163 — Diagnóstico da síntese
+
+A entrada pode conter até 16 referências; a resposta escolhe de 6 a 12 e os subtemas cobrem exatamente esse subconjunto. O prompt explicita os mesmos limites do parser. Rejeições no worker persistem somente o código enumerado em `concept_attempts.result.reason`, sem resposta bruta ou texto das fontes. Abstenção e espera continuam desfechos distintos. O diagnóstico não modifica tentativas anteriores, critérios de qualidade, orçamento, versões, escopo da marca ou produção editorial.
+
+## #165 — Referências locais da síntese
+
+O protocolo externo da síntese usa identificadores S1…Sn para descobertas, D1…Dn para documentos e B1…Bn para teses candidatas; cada mapa existe apenas durante a tentativa. O modelo devolve referências nos subtemas e, ao aprofundar, o alvo Bn. A união dos subtemas determina a seleção única de 6 a 12 referências. Antes do classificador e do banco, a Hive resolve referências exatas para os IDs reais; não busca aproximações nem aceita referências fora do lote. A seleção continua exigindo 3 documentos e 3 tipos, 3–5 subtemas distintos com pelo menos duas referências distintas cada, 3–6 aplicações e todos os demais critérios vigentes. A propriedade redundante territory.ids não é consumida da resposta ao protocolo local. O contrato legado do parser e a persistência permanecem iguais. As duas rejeições source_ids em produção motivaram a mudança, mas não identificam se o modelo repetiu ou inventou IDs; não há garantia de aceitação sem observar uma tentativa real válida.
