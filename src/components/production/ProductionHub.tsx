@@ -12,6 +12,7 @@ import { formatRange } from '@/lib/campaign/dates';
 import { buildCyclePlan } from '@/lib/campaign/plan';
 import { cycleApi, pieceApi } from '@/lib/campaignApi';
 import { db } from '@/lib/db';
+import { edge } from '@/lib/edge';
 import { productionApi } from '@/lib/campaign/production-api';
 import { FAMILY_LABELS, pendingProduction, productionProblems, type ProductionItem, type ProductionProposal, type TemplateFamily } from '@/lib/campaign/production-plan';
 import { loadHiveDesign } from '@/lib/hive/loadDesign';
@@ -51,17 +52,19 @@ export function ProductionHub(props: Props) {
   const pending = pendingProduction(pieces);
   // Estoque: mães validados (última versão validada) + os já adotados no ciclo (versão congelada), com o material livre de cada um.
   async function loadStock() {
-    const [catalog, inCycle, free, found, shares, access] = await Promise.all([
+    const ideaProfile=campaign.metadata?.kind==='avulso'?(await db.select<{profile_id:string}>('ideas',{cycle_id:'eq.'+cycle.id,profile_id:'not.is.null',select:'profile_id',order:'created_at.asc,id.asc',limit:'1'}))[0]?.profile_id:null;
+    const effectiveProfile=campaign.profile_id??ideaProfile??(await edge.sequenceScript<{profile_id:string}>({action:'production_context',cycle_id:cycle.id})).profile_id;
+    if(!effectiveProfile)throw new Error('Não foi possível confirmar o perfil do estoque.');
+    const [catalog, inCycle, free, found, access] = await Promise.all([
       baseApi.catalog(), baseApi.listByCycle(cycle.id,false),
       stockPages<DiscoveryAvailability>('discovery_availability',{content_id:'not.is.null',or:`(state.eq.livre,and(state.eq.reservada,reserved_cycle_id.eq.${cycle.id}))`,select:'discovery_id'}),
       stockPages<Material>('knowledge_discoveries',{status:'eq.active',content_id:'not.is.null',select:'id,title,kind,content_id',order:'created_at.asc,id.asc'}),
-      campaign.profile_id ? db.select<{content_id:string}>('mother_shares',{profile_id:'eq.'+campaign.profile_id,select:'content_id'}) : [],
-      campaign.profile_id ? db.select<{content_id:string}>('concept_access_161',{profile_id:'eq.'+campaign.profile_id,select:'content_id'}) : [],
+      stockPages<{content_id:string}>('concept_access_161',{profile_id:'eq.'+effectiveProfile,select:'content_id',order:'content_id.asc'}),
     ]);
     const all=new Map<string,Content>();
+    const allowed=new Set(access.map(a=>a.content_id));
     for(const {content,version} of catalog){
-      if(content.metadata?.origin==='concept_161' && !access.some(a=>a.content_id===content.id))continue;
-      if(!version||(campaign.profile_id&&content.profile_id&&content.profile_id!==campaign.profile_id&&!shares.some(s=>s.content_id===content.id)))continue;
+      if(!version||!allowed.has(content.id))continue;
       all.set(content.id,{...content,body:version.body,status:'validated',metadata:{...content.metadata,base_version_id:version.id}});
     }
     const adopted=inCycle.filter(c=>c.status==='validated');

@@ -404,6 +404,8 @@ test('com material do estoque, o material é o assunto e a base vira lente; ao r
 test('material quase idêntico não volta como novo; a troca prefere outro assunto do mesmo conteúdo-mãe',()=>{
   expect(sameMaterial('Organizações como sistemas vivos vs. crenças mecânicas','Organizações como organismos vivos')).toBe(true);
   expect(sameMaterial('Organizações como sistemas vivos','Organização como Sistema Vivo')).toBe(true);
+  expect(sameMaterial('Confiança na gestão','Confiança no conflito')).toBe(false);
+  expect(sameMaterial('Liderança','Liderança')).toBe(true);
   expect(sameMaterial('Organizações como sistemas vivos vs. crenças mecânicas','A ilusão das soluções e metodologias prontas para negócios')).toBe(false);
   const stock=[{title:'Organizações como sistemas vivos'},{title:'Organizações como organismos vivos'},{title:'A ilusão das metodologias prontas'},{title:'O vício da mudança pelo PowerPoint'}];
   expect(distinctMaterial(stock,6).map(d=>d.title)).toEqual(['Organizações como sistemas vivos','A ilusão das metodologias prontas','O vício da mudança pelo PowerPoint']);

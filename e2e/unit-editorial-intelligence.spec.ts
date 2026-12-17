@@ -1,0 +1,105 @@
+import { test, expect } from '@playwright/test';
+import { editorialTerms, rankEditorialCandidates } from '../supabase/functions/_shared/editorial-intelligence';
+
+test('objetivo e recortes relevantes vencem volume de material livre',()=>{
+  const abundant={id:'a',title:'Gestão financeira',text:'orçamentos',material:Array(100).fill('planilhas e controles'),used:0};
+  const relevant={id:'b',title:'Vida organizacional',text:'sistemas',material:['Escuta e confiança para conflitos'],used:8};
+  const result=rankEditorialCandidates([abundant,relevant],[{text:'confiança e conflitos',weight:4}],1);
+  expect(result[0].candidate.id).toBe('b');
+  expect(result[0].relevance).toBeGreaterThan(0);
+});
+
+test('exploração limitada de acervo subutilizado não elimina a melhor aderência',()=>{
+  const items=[
+    {id:'a',title:'Confiança e diálogo',text:'conflitos',used:12},
+    {id:'b',title:'Confiança',text:'diálogo',used:8},
+    {id:'c',title:'Orçamento',text:'controles',used:9},
+    {id:'d',title:'Transformação',text:'mudanças',used:0},
+  ];
+  const result=rankEditorialCandidates(items,[{text:'confiança diálogo conflitos',weight:4}],2,1);
+  expect(result.map(r=>r.candidate.id)).toEqual(['a','d']);
+  expect(result.map(r=>r.exploration)).toEqual([false,true]);
+  expect(rankEditorialCandidates(items,[],0,5)).toEqual([]);
+});
+
+test('acentos normalizados e termo repetido não cria peso extra',()=>{
+  expect(editorialTerms('CONFIANÇA confiança')).toEqual(['confianca']);
+  const a={id:'a',title:'Confiança',text:''};
+  const b={id:'b',title:'Confiança confiança confiança',text:''};
+  const ranked=rankEditorialCandidates([b,a],[{text:'confiança',weight:4}],2);
+  expect(ranked.map(r=>r.candidate.id)).toEqual(['a','b']);
+  expect(ranked[0].relevance).toBe(ranked[1].relevance);
+});
+
+import { balancedContribution, belongsToHistoryBrand, contributionText } from '../supabase/functions/_shared/memory-text';
+
+test('memória preserva argumento e conclusão do roteiro, narração e legenda',()=>{
+  const text=contributionText({title:'Post importado',caption:'Legenda #lideranca'},[{title:'Capa',body:'Argumento original',narration:'Uma explicação oral',subtitles:'Uma explicação oral'},{body:'Conclusão concreta'}]);
+  expect(text).toContain('Conclusão concreta');
+  expect(text).toContain('Uma explicação oral');
+  expect(text.match(/Uma explicação oral/g)?.length).toBe(1);
+  expect(text).not.toContain('Post importado');
+  expect(text).not.toContain('#lideranca');
+  const long='ABERTURA '+('a'.repeat(200))+'CENTRO'+('b'.repeat(200))+' CONCLUSÃO';
+  const short=balancedContribution(long,100);
+  expect(short.length).toBeLessThanOrEqual(100);
+  expect(short).toContain('ABERTURA');
+  expect(short).toContain('CONCLUSÃO');
+});
+
+test('histórico sem atribuição não mistura marcas e conflito explícito não vira evidência',()=>{
+  const profiles=new Map([['academy','bee'],['consulting','bee'],['other','outra']]);
+  const campaigns=new Map([['c','bee'],['x','outra']]);
+  const snapshots=new Map([['s','bee']]);
+  const belongs=(p:Parameters<typeof belongsToHistoryBrand>[0],sole:string|null=null)=>belongsToHistoryBrand(p,'bee',profiles,campaigns,snapshots,sole);
+  expect(belongs({profile_id:'academy'})).toBe(true);
+  expect(belongs({profile_id:'consulting'})).toBe(true);
+  expect(belongs({profile_id:'other'})).toBe(false);
+  expect(belongs({profile_id:'academy',campaign_id:'x'})).toBe(false);
+  expect(belongs({context_snapshot_id:'s'})).toBe(true);
+  expect(belongs({},null)).toBe(false);
+  expect(belongs({},'bee')).toBe(true);
+  expect(belongs({profile_id:'unknown'},'bee')).toBe(false);
+});
+
+import { performanceEvidence, type PerformancePost, type MetricCapture } from '../supabase/functions/_shared/production-performance';
+
+const published=(id:string,over:Partial<PerformancePost>={}):PerformancePost=>({
+  id,attributed_profile_id:'academy',account_id:'ig-a',platform:'instagram',format:'carousel',status:'published',
+  published_at:'2026-12-01T12:00:00Z',published_date:null,content_id:null,editorial_line_id:null,narrative_architecture:null,...over,
+});
+const captured=(id:string,over:Partial<MetricCapture>={}):MetricCapture=>({
+  post_id:id,account_id:'ig-a',source:'api',captured_at:'2026-12-05T12:00:00Z',reach:100,likes:1,...over,
+});
+
+test('desempenho: grupo comparável tem mediana e padrões, não confunde falta de dado com zero',()=>{
+  const posts=[...Array.from({length:3},(_,i)=>published('a'+i,{content_id:'A'})),...Array.from({length:3},(_,i)=>published('b'+i,{content_id:'B'}))];
+  const captures=posts.map(p=>captured(p.id,{likes:p.content_id==='A'?8:1,comments:null}));
+  const result=performanceEvidence(posts,captures,'academy');
+  expect(result.coverage.mature_measured).toBe(6);
+  expect(result.patterns).toEqual(expect.arrayContaining([expect.objectContaining({dimension:'conteudo_mae',value:'A',direction:'above',sample:3,comparison_sample:3,median:8,metric:'likes_por_100_alcancados'})]));
+  expect(result.baselines.some(b=>b.metric.includes('comments'))).toBe(false);
+  expect(result.baselines.find(b=>b.metric==='likes_por_100_alcancados')?.median).toBe(4.5);
+});
+
+test('desempenho: não usa outro perfil, conta, capturas prematuras ou entrega duplicada',()=>{
+  const posts=[
+    published('a'),published('b',{attributed_profile_id:'consulting'}),published('c',{attributed_profile_id:null}),
+    published('d',{account_id:'ig-b'}),published('e'),published('rep',{metadata:{delivery_of:'a'}}),
+  ];
+  const obs=[captured('a'),captured('b'),captured('c'),captured('d',{account_id:'ig-b'}),captured('e',{captured_at:'2026-12-02T12:00:00Z'}),captured('rep')];
+  const result=performanceEvidence(posts,obs,'academy',['ig-a']);
+  expect(result.coverage.unattributed).toBe(1);
+  expect(result.coverage.profile_posts).toBe(4);
+  expect(result.coverage.mature_measured).toBe(1);
+  expect(result.patterns).toEqual([]);
+  expect(result.baselines).toEqual([]);
+});
+
+test('desempenho: LinkedIn sem alcance usa contagens, últimas capturas válidas e zero observado',()=>{
+  const posts=Array.from({length:5},(_,i)=>published('li'+i,{account_id:'li-a',platform:'linkedin',format:'image'}));
+  const obs=posts.flatMap(p=>[captured(p.id,{account_id:'li-a',reach:null,likes:4}),captured(p.id,{account_id:'li-a',reach:null,likes:0,captured_at:'2026-12-06T12:00:00Z'})]);
+  const result=performanceEvidence(posts,obs,'academy',['li-a']);
+  expect(result.baselines).toEqual([expect.objectContaining({metric:'likes',median:0,sample:5,platform:'linkedin'})]);
+  expect(result.patterns).toEqual([]);
+});

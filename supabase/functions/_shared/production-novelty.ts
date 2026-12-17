@@ -1,3 +1,4 @@
+import { balancedContribution } from './memory-text.ts';
 // Política pura: a Hive tenta outro desdobramento antes de devolver um bloqueio ao produtor.
 export class ProductionValidationError extends Error {
   readonly status = 422;
@@ -60,7 +61,10 @@ const titleWords = (title: string) => new Set(title.normalize('NFD').replace(/[\
 export function sameMaterial(a: string, b: string): boolean {
   const x = titleWords(a), y = titleWords(b);
   const shared = [...x].filter(w => y.has(w)).length;
-  return shared > 0 && shared / Math.min(x.size, y.size) >= 0.5;
+  const shorter=Math.min(x.size,y.size);
+  // Palavra temática isolada não identifica uma contribuição. Só títulos
+  // com sobreposição forte (ou os mesmos termos) são quase duplicatas.
+  return shorter>0 && ((shared===x.size&&shared===y.size)||(shared>=2&&shared/shorter>=2/3));
 }
 /** Até n materiais sem quase-duplicata entre si nem de `avoid` (títulos já usados ou gastos). */
 export function distinctMaterial<T extends { title: string }>(list: readonly T[], n: number, avoid: readonly string[] = []): T[] {
@@ -207,7 +211,7 @@ export function publishedByBase(
     const list = out.get(p.content_id) ?? [];
     if (list.length >= perBase) continue;
     list.push({ quando: p.created_at.slice(0, 10), plataforma: p.platform, formato: p.format,
-      abordagem: (p.plan_id && approaches.get(p.plan_id)) || null, disse: p.text.slice(0, 400) });
+      abordagem: (p.plan_id && approaches.get(p.plan_id)) || null, disse: balancedContribution(p.text, 600) });
     out.set(p.content_id, list);
   }
   return out;

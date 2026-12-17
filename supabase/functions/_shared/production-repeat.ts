@@ -1,30 +1,9 @@
 import { callGeminiJson } from './gemini.ts';
 import { logUsage } from './security.ts';
-import { NarrativeOverlapError, ProductionValidationError, productionCandidateText, scopedPostHistoryQuery, verifiedRepeatEvidence, withMemoryNeighbors } from './production-novelty.ts';
+import { NarrativeOverlapError, ProductionValidationError, verifiedRepeatEvidence, withMemoryNeighbors } from './production-novelty.ts';
 import { NEAR_THRESHOLD, similarPast, type MemoryHit } from './content-memory.ts';
-import { svcHeaders } from './gemini.ts';
-
-async function readHistory<T>(path: string): Promise<T> {
-  const response = await fetch(`${Deno.env.get('SUPABASE_URL')}/rest/v1${path}`, { headers: svcHeaders() });
-  if (!response.ok) throw new Error('Não foi possível consultar o histórico para diferenciar os posts. Tente novamente.');
-  return response.json();
-}
-export async function productionHistory(userId: string, platform?: string, postId?: string, brandId?: string, cycleId?: string | null) {
-  let scopedPath = '';
-  if (brandId) {
-    if (!platform || !postId) throw new ProductionValidationError('A comparação da marca exige plataforma e peça.');
-    const profiles = await readHistory<Array<{id:string}>>(
-      `/communication_profiles?brand_id=eq.${brandId}&select=id&limit=200`
-    );
-    scopedPath = scopedPostHistoryQuery(userId, platform, postId, profiles.map(p=>p.id), cycleId);
-  }
-  const past = await readHistory<Array<{id:string;platform:string;caption:string|null;carousel_text:{quote?:string}|null;metadata:Record<string,unknown>|null}>>(
-    scopedPath || `/user_posts?user_id=eq.${userId}${platform ? `&platform=eq.${platform}` : ''}${postId ? `&id=neq.${postId}` : ''}&status=in.(draft,pending_approval,approved,scheduled,published)&select=id,platform,caption,carousel_text,metadata&order=created_at.desc&limit=60`);
-  const primary = past.filter(p => !p.metadata?.delivery_of);
-  if (!primary.length) return [];
-  const units = await readHistory<Array<{post_id:string;title:string|null;body:string|null}>>(`/post_units?user_id=eq.${userId}&post_id=in.(${primary.map(p=>p.id).join(',')})&select=post_id,title,body&order=position.asc&limit=1200`);
-  return primary.map(p => ({id:p.id,platform:p.platform,text:productionCandidateText(p, units.filter(u=>u.post_id===p.id)).slice(0,2400)})).filter(p=>p.text.trim());
-}
+import { balancedContribution } from './memory-text.ts';
+import { loadHistoricalPosts, pertinentHistory, readHistory } from './production-history.ts';
 
 // Compare final contributions, not the base thesis. Account-specific gate runs at destination/scheduling.
 export async function checkProductionRepeat(
@@ -38,19 +17,18 @@ export async function checkProductionRepeat(
   const [snapshot] = await readHistory<Array<{brand_id:string|null}>>(
     `/context_snapshots?id=eq.${contextSnapshotId}&user_id=eq.${userId}&select=brand_id&limit=1`);
   if (!snapshot?.brand_id) throw new ProductionValidationError('Não foi possível confirmar a marca desta peça para conferir sua originalidade.');
-  const recent = await productionHistory(userId,platform,postId,snapshot.brand_id,cycleId);
-  // A memória (content_memory) cobre o acervo inteiro, inclusive os posts importados
-  // sem perfil, que a janela recente da marca não alcança.
-  const near = await similarPast(apiKey,userId,text,8).catch(e=>{ console.warn('[production-repeat] memória indisponível',e); return [] as MemoryHit[]; });
-  const nearIds = near.map(h=>h.post_id).filter((id): id is string => !!id);
-  const [profiles, owners] = nearIds.length ? await Promise.all([
-    readHistory<Array<{id:string}>>(`/communication_profiles?brand_id=eq.${snapshot.brand_id}&select=id&limit=200`),
-    readHistory<Array<{id:string;profile_id:string|null}>>(`/user_posts?user_id=eq.${userId}&id=in.(${nearIds.join(',')})&select=id,profile_id`),
-  ]) : [[], []];
-  const brandProfiles = new Set(profiles.map(p=>p.id));
-  const candidates = withMemoryNeighbors(recent, near, {
-    postId, platform, minSimilarity: NEAR_THRESHOLD - 0.06,
-    otherBrandPosts: new Set(owners.filter(o=>o.profile_id && !brandProfiles.has(o.profile_id)).map(o=>o.id)),
+  const history=await loadHistoricalPosts(userId,snapshot.brand_id,{platform,exclude:postId,cycleId});
+  const recent=pertinentHistory(history,text,{relevant:18,recent:12});
+  // O embedding existente encontra vizinhos por sentido sem reindexar o acervo.
+  // A consulta barata acima cobre também posts não indexados e o roteiro disponível.
+  const near=await similarPast(apiKey,userId,text,8).catch(e=>{console.warn('[production-repeat] memória indisponível',e);return [] as MemoryHit[];});
+  const known=new Map(history.map(p=>[p.id,p]));
+  const eligibleNear=near.flatMap(h=>{
+    const post=h.post_id?known.get(h.post_id):undefined;
+    return post?.text.trim()?[{...h,text:balancedContribution(post.text,2400)}]:[];
+  });
+  const candidates=withMemoryNeighbors(recent,eligibleNear,{
+    postId,platform,minSimilarity:NEAR_THRESHOLD-0.06,otherBrandPosts:new Set<string>(),
   });
   if (!candidates.length) return;
   const indexed = candidates.map(p=>({ id:p.id, text:p.text }));
@@ -63,7 +41,7 @@ export async function checkProductionRepeat(
   for(let attempt=0;attempt<2;attempt++){
     const {data,usage,model_used}=await callGeminiJson<unknown>(apiKey,
       system,
-      JSON.stringify({novo:text.slice(0,11000),anteriores:indexed}),
+      JSON.stringify({novo:balancedContribution(text,11000),anteriores:indexed}),
       {temperature:0.1,maxOutputTokens:550});
     logUsage({userId,provider:'gemini',product:'text',model:model_used,tokens_input:usage.input,tokens_output:usage.output,metadata:{fn:'sequence-script',action:'production_repeat',scope:'brand'}});
     let assessment;

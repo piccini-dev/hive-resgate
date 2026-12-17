@@ -60,13 +60,21 @@ test.describe('F30 · departamentos e recuperação do editor', () => {
   test('campanha usa base do acervo sem gerar ideias mãe ou desenvolver novas bases', async ({page}) => {
     test.setTimeout(180000);
     const f = await base(), target = await seedCampaign({weeks: 1, name: 'Campanha com acervo', accountIds: [f.accounts.instagram]});
-    await sql(`update campaigns set metadata='{"content_source":"archive"}' where id='${target.id}'`);
+    await sql(`update campaigns set metadata='{"content_source":"archive"}', profile_id=null where id='${target.id}'`);
+    // Campanha legada sem perfil explícito: o contrato real resolve o perfil padrão
+    // antes de consultar o acervo; o mock precisa devolver esse mesmo perfil ativo.
+    const [voice] = await sql<{id:string}>(`select p.id from communication_profiles p
+      join brands b on b.id=p.brand_id join workspace_members wm on wm.workspace_id=b.workspace_id
+      where wm.user_id='${e2eUser().id}' and b.status='active' and p.status='active'
+      order by b.is_default desc,b.created_at asc,b.id asc,p.is_default desc,p.created_at asc,p.id asc limit 1`);
+    expect(voice).toBeDefined();
+    await sql(`update contents set profile_id='${voice.id}' where id='${f.base.contentId}'`);
     const material = await seedDiscoveries(f.base.contentId, 2);
     const calls: Array<Record<string,unknown>> = []; await mockDevelop(page,calls); await mockProduction(page);
     const pauta: unknown[] = []; await page.route('**/functions/v1/cycle-pauta', route => { pauta.push(route.request().postDataJSON()); return route.abort(); });
     const script: Array<Record<string,unknown>> = [];
     await mockEdge(page, 'sequence-script', b => {
-      if (b.action === 'production_context') return {success: true, snapshot_id: null, profile_id: null};
+      if (b.action === 'production_context') return {success: true, snapshot_id: null, profile_id: voice.id};
       if (b.action === 'recommend_cycle_plan') return {success: true, summary: 'Um recorte com material novo do acervo.', items: [{content_id: f.base.contentId, version_id: f.version, platform: 'instagram', format: 'image', approach: 'Aplicar o material novo', purpose: 'Abrir a campanha com o acervo.', template_family: 'M01', editorial_slug: 'diagnostico-sistemico', architecture: null, discovery_ids: [material[0]]}]};
       if (b.action === 'image') return {success: true, quote: 'O que o acervo ainda não disse?', caption: 'Um recorte do conhecimento validado.'};
       throw new Error('Ação inesperada: ' + String(b.action));
@@ -80,6 +88,7 @@ test.describe('F30 · departamentos e recuperação do editor', () => {
     await expect(item).toContainText('Base ampla para aplicações diferentes'); await expect(item).toContainText('Material 1');
     await page.getByRole('button', {name: /Aprovar proposta e produzir/}).click();
     await expect(page.getByTestId('production-summary')).toBeVisible({timeout: 120000});
+    expect(script.find(c => c.action === 'production_context')?.cycle_id).toBe(target.cycleIds[0]);
     expect(script.find(c => c.action === 'recommend_cycle_plan')?.stock).toBe(true);
     expect(calls).toHaveLength(0); expect(pauta).toHaveLength(0);
     expect(await sql(`select id from ideas where campaign_id='${target.id}'`)).toHaveLength(0);

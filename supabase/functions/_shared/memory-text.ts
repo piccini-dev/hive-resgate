@@ -37,3 +37,42 @@ export function repeatedStructures(texts: string[], min = 3): string[] {
     .filter((x) => x.n >= min).sort((a, b) => b.n - a.n).map((x) => `${x.label} — ${x.n}× nas últimas frases`);
 }
 
+
+// Texto disponível para conferir contribuições (não altera hashes do índice antigo).
+// Captura frase, corpo, roteiro e legenda; não inventa transcrição de mídia importada.
+export interface ContributionPost {title?:string|null;caption?:string|null;carousel_text?:{quote?:string}|null}
+export interface ContributionUnit {title?:string|null;body?:string|null;narration?:string|null;subtitles?:string|null}
+export function contributionText(post:ContributionPost,units:readonly ContributionUnit[]=[]):string{
+  const parts:string[]=[];
+  const add=(value?:string|null)=>{
+    const s=clean(String(value??''));
+    if(!s||PLACEHOLDER.test(s)||parts.some(p=>p===s))return;
+    parts.push(s);
+  };
+  add(post.carousel_text?.quote??post.title);
+  for(const unit of units){add(unit.title);add(unit.body);add(unit.narration);add(unit.subtitles);}
+  add(post.caption);
+  return parts.join('\n\n');
+}
+// Limite de prompt sem cortar sempre a conclusão ou as unidades finais.
+export function balancedContribution(text:string,max:number):string{
+  if(text.length<=max)return text;
+  if(max<50)return text.slice(0,max);
+  const separator='\n[…]\n';
+  const usable=max-separator.length*2;
+  const head=Math.floor(usable*.4),middle=Math.floor(usable*.25),end=usable-head-middle;
+  const mid=Math.floor((text.length-middle)/2);
+  return text.slice(0,head)+separator+text.slice(mid,mid+middle)+separator+text.slice(-end);
+}
+export interface HistoryAttribution {profile_id?:string|null;campaign_id?:string|null;context_snapshot_id?:string|null}
+export function belongsToHistoryBrand(post:HistoryAttribution,brandId:string,profiles:ReadonlyMap<string,string>,campaigns:ReadonlyMap<string,string>,snapshots:ReadonlyMap<string,string>,soleBrand:string|null):boolean{
+  const explicit=[
+    post.profile_id?profiles.get(post.profile_id):undefined,
+    post.context_snapshot_id?snapshots.get(post.context_snapshot_id):undefined,
+    post.campaign_id?campaigns.get(post.campaign_id):undefined,
+  ].filter((v):v is string=>!!v);
+  if(explicit.length)return explicit.every(v=>v===brandId);
+  // Perfil/snapshot existente, mas sem identificação verificável, não é evidência do legado.
+  if(post.profile_id||post.context_snapshot_id)return false;
+  return soleBrand===brandId;
+}

@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { collectStock } from './stockPages';
 import { contentApi } from '@/lib/campaignApi';
 import type { Content, ContentBody } from '@/types';
 import { resolveBases, type BaseUse, type BaseVersion } from './base-state';
@@ -6,7 +7,8 @@ export type { BaseVersion } from './base-state';
 export const baseApi = {
   async catalog(): Promise<Array<{ content: Content; version: BaseVersion | null }>> {
     const [contents, versions] = await Promise.all([
-      contentApi.listAll(), db.select<BaseVersion>('content_base_versions', { status: 'eq.validated', order: 'ordinal.desc' }),
+      collectStock((offset,limit)=>db.select<Content>('contents',{order:'created_at.desc,id.asc',limit:String(limit),offset:String(offset)})),
+      collectStock((offset,limit)=>db.select<BaseVersion>('content_base_versions',{status:'eq.validated',order:'ordinal.desc,id.asc',limit:String(limit),offset:String(offset)})),
     ]);
     // Posts históricos importados não são promovidos silenciosamente a conteúdos mãe.
     return contents.filter(c => c.status !== 'discarded' && (versions.some(v => v.content_id === c.id) || c.validation_format === 'knowledge_base' || c.metadata?.purpose === 'knowledge_base'))
