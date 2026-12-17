@@ -5,6 +5,7 @@ import { contextBlock, emitterHasPhotos, resolveAndSnapshot, userBrandScope } fr
 import { logUsage } from './security.ts';
 import { ProductionValidationError, distinctMaterial, publishedByBase, usableProductionProposals, weekObjective } from './production-novelty.ts';
 import { memoryText } from './memory-text.ts';
+import { rankEditorialCandidates } from './editorial-intelligence.ts';
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
 export async function cycleProductionContext(userId: string, cycleId: string) {
@@ -78,12 +79,32 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     all.set(use.content_id, { ...use.content, id: use.content_id, body: use.version.body });
     versionOf.set(use.content_id, use.version_id);
   }
-  const material = (id: string) => distinctMaterial<Row & { title: string }>((stock?.material.get(id) ?? []).map((row): Row & { title: string } => ({ ...row, title: String(row.title ?? '') })), 6, stock?.taken.get(id) ?? []);
-  // shortcut: no modo estoque, até 15 mães (os com mais material livre) e 2500 caracteres de texto cada,
-  // para a chamada caber no tempo da função; com estoque muito maior, pré-filtrar pela estratégia/editoria.
-  const bases = opts.stock
-    ? [...all.values()].filter(c => material(c.id).length).sort((a, b) => (stock?.material.get(b.id)?.length ?? 0) - (stock?.material.get(a.id)?.length ?? 0)).slice(0, 15)
-    : [...all.values()];
+  // A pauta deve partir do objetivo aprovado e da audiência/editorias, não
+  // da quantidade de material livre. A busca lexical só pré-seleciona: a IA
+  // avalia aderência e valor editorial com o contexto completo, sem chamada extra.
+  const signals = [
+    {text:String(weekObjective(campaign.strategy,cycle.idx)??''),weight:5},
+    {text:[campaign.name,campaign.intent].map(v=>typeof v==='string'?v:JSON.stringify(v??'')).join(' ').slice(0,4000),weight:4},
+    {text:JSON.stringify(campaign.strategy??{}).slice(0,5000),weight:2},
+    {text:permittedEditorials.map(e=>[e.name,e.description].join(' ')).join(' ').slice(0,6000),weight:2},
+    {text:contextBlock(ctx).slice(0,6000),weight:1},
+  ];
+  const materialCache = new Map<string, Array<Row & {title:string}>>();
+  const material = (id: string) => {
+    const existing=materialCache.get(id);
+    if(existing)return existing;
+    const rows=(stock?.material.get(id)??[]).map((d)=>({...d,id:String(d.id),title:String(d.title??''),text:[d.summary,d.excerpt].filter(Boolean).join(' '),original:d}));
+    const ranked=rankEditorialCandidates(rows,signals,rows.length).map(r=>({...r.candidate.original,title:r.candidate.title}));
+    const selected=distinctMaterial<Row & {title:string}>(ranked,6,stock?.taken.get(id)??[]);
+    materialCache.set(id,selected);
+    return selected;
+  };
+  const ranking = opts.stock ? rankEditorialCandidates([...all.values()].filter(c=>material(c.id).length).map(c=>({
+    id:String(c.id),title:String(c.title??''),text:[c.body?.frase,c.body?.texto,c.editorial_slug,c.strategic_function].filter(Boolean).join(' '),
+    material:material(c.id).map(d=>[d.title,d.summary,d.excerpt].filter(Boolean).join(' ')),
+    used:stock?.taken.get(c.id)?.length??0,original:c,
+  })),signals,15,3) : [];
+  const bases = opts.stock ? ranking.map(r=>r.candidate.original) : [...all.values()];
   if (opts.stock && !bases.some(c => material(c.id).length)) {
     throw new ProductionValidationError('Seus conteúdos-mãe estão sem material novo. Valide os propostos pela Hive em Conteúdos-mãe ou aguarde a leitura da Biblioteca.');
   }
@@ -104,6 +125,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     'ESTA ETAPA É UMA PROPOSTA: nenhuma conta, data ou publicação. Plataformas e formatos são escolhidos agora; contas somente após aprovação das peças.',
     'Quando o ciclo traz "objetivo", ele é o objetivo DESTA SEMANA na linha estratégica que o produtor aprovou: a proposta inteira serve a ele, e o summary diz como.',
     'A "intent" da campanha é a fala do produtor. Pedido explícito dele sobre plataforma, formato ou visual (ex.: "mais fotos minhas", "mais stories que posts únicos", "nada de LinkedIn") é ORDEM, não sugestão: cumpra-o na plataforma, no formato e na template_family da maioria das peças, e diga no summary como cumpriu. Em carrossel e stories, a template_family vale para a capa: M02 é capa com foto autoral.',
+    'A pré-seleção do acervo considera aderência textual e uma pequena parcela de bases subutilizadas. Não use uma base só porque foi listada nem confunda coincidência lexical com aderência: escolha pelo valor para o público e o objetivo. Explore contribuições pouco usadas quando pertinentes, sem forçar diversidade artificial.',
     'Julgue o conjunto: quantidade compatível com o ciclo, contribuições distintas, equilíbrio de editorias, funções e formatos. Nem toda base precisa virar post agora. Uma base pode originar várias peças com contribuições diferentes.',
     'Considere carrossel quando há progressão relevante; stories para uma conversa breve e encadeada; imagem única para uma ideia concentrada. Não fique preso à imagem única. Não invente vídeo final: Reels ainda não está disponível neste pipeline.',
     'Um lote inteiro no mesmo formato só quando o produtor pediu; do contrário, combine imagem única, carrossel e stories conforme o que cada recorte pede.',
