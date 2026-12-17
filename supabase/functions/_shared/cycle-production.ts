@@ -5,7 +5,8 @@ import { contextBlock, emitterHasPhotos, resolveAndSnapshot, brandScope } from '
 import { logUsage } from './security.ts';
 import { ProductionValidationError, distinctMaterial, publishedByBase, usableProductionProposals, weekObjective } from './production-novelty.ts';
 import { balancedContribution } from './memory-text.ts';
-import { loadHistoricalPosts, pertinentHistory } from './production-history.ts';
+import { loadHistoricalPosts, pertinentHistory, historyPages } from './production-history.ts';
+import { performanceEvidence, type MetricCapture } from './production-performance.ts';
 import { rankEditorialCandidates } from './editorial-intelligence.ts';
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -111,14 +112,25 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   }
   if (!bases.length) throw new Error('Valide ao menos uma base para propor os posts.');
   const exhausted = stock ? stock.mothers.filter(c => !stock.material.get(c.id)?.length).length : 0;
-  const history=await loadHistoricalPosts(userId,ctx.brand.id);
+  const history=await loadHistoricalPosts(userId,ctx.brand.id,{includeDeliveries:true});
   const baseIds=new Set(bases.map(c=>c.id));
   const said=history.filter(p=>p.content_id&&baseIds.has(p.content_id)&&p.text.trim());
-  const planIds=[...new Set(said.map(p=>p.plan_id).filter((id):id is string=>!!id))];
+  const planIds=[...new Set(history.map(p=>p.plan_id).filter((id):id is string=>!!id))];
   const usedPlans:Row[]=[];
-  for(let i=0;i<planIds.length;i+=75)usedPlans.push(...await pages(`/content_piece_plans?user_id=eq.${userId}&id=in.(${planIds.slice(i,i+75).join(',')})&select=id,approach&order=id.asc`));
+  for(let i=0;i<planIds.length;i+=75)usedPlans.push(...await pages(`/content_piece_plans?user_id=eq.${userId}&id=in.(${planIds.slice(i,i+75).join(',')})&select=id,approach,editorial_slug,architecture&order=id.asc`));
   const alreadySaid=publishedByBase(said.map(p=>({content_id:p.content_id,platform:p.platform,format:p.format,created_at:p.published_at??p.created_at,plan_id:p.plan_id,metadata:p.metadata,text:balancedContribution(p.text,900)})),new Map(usedPlans.map(p=>[p.id,p.approach])),8);
   const previous=pertinentHistory(history,signals.map(s=>s.text).join(' '),{relevant:12,recent:8});
+  const performancePlans=new Map(usedPlans.map(p=>[p.id,p]));
+  const accounts:string[]=Array.isArray(campaign.account_ids)?campaign.account_ids:[];
+  const measuredIds=history.filter(p=>p.status==='published'&&p.attributed_profile_id===ctx.profile.id&&p.account_id&&(!accounts.length||accounts.includes(p.account_id))).map(p=>p.id);
+  const captures:MetricCapture[]=[];
+  for(let i=0;i<measuredIds.length;i+=75)captures.push(...await historyPages<MetricCapture>(`/post_metrics?user_id=eq.${userId}&post_id=in.(${measuredIds.slice(i,i+75).join(',')})&select=post_id,account_id,source,captured_at,reach,impressions,likes,comments,saves,shares&order=captured_at.desc,id.asc`));
+  const evidence=performanceEvidence(history.map(p=>{
+    const plan=p.plan_id?performancePlans.get(p.plan_id):null;
+    return {...p,editorial_line_id:plan?.editorial_slug??p.editorial_line_id,narrative_architecture:plan?.architecture??p.narrative_architecture};
+  }),captures,ctx.profile.id,accounts);
+  const performance={...evidence,patterns:evidence.patterns.map(p=>({...p,label:p.dimension==='conteudo_mae'?(stock?.mothers.find(m=>m.id===p.value)?.title??all.get(p.value)?.title??null):p.value}))};
+
   const families = [...new Set(variants.map(v => v.manifestacao_id))].filter(f => ['M01','M03'].includes(f) || (f==='M02' && emitterHasPhotos(ctx)));
   // Rede escolhida na campanha vale como filtro: a proposta nem enxerga a rede que o produtor não quer.
   const networks: string[] = Array.isArray(campaign.metadata?.networks) ? campaign.metadata.networks : [];
@@ -131,6 +143,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     'Quando o ciclo traz "objetivo", ele é o objetivo DESTA SEMANA na linha estratégica que o produtor aprovou: a proposta inteira serve a ele, e o summary diz como.',
     'A "intent" da campanha é a fala do produtor. Pedido explícito dele sobre plataforma, formato ou visual (ex.: "mais fotos minhas", "mais stories que posts únicos", "nada de LinkedIn") é ORDEM, não sugestão: cumpra-o na plataforma, no formato e na template_family da maioria das peças, e diga no summary como cumpriu. Em carrossel e stories, a template_family vale para a capa: M02 é capa com foto autoral.',
     'A pré-seleção do acervo considera aderência textual e uma pequena parcela de bases subutilizadas. Não use uma base só porque foi listada nem confunda coincidência lexical com aderência: escolha pelo valor para o público e o objetivo. Explore contribuições pouco usadas quando pertinentes, sem forçar diversidade artificial.',
+    'DESEMPENHO OBSERVADO: a pauta aprende automaticamente com a evidência do perfil, conta, rede, formato e maturidade comparáveis. Baselines e padrões têm amostra e mediana; não são causalidade nem regras permanentes de voz. Use padrões favoráveis como hipóteses de contribuição a testar, evite insistir em padrões fracos e mantenha espaço para ângulos novos. Não compare contagem com taxa nem redes diferentes. Sem amostra suficiente, explicite a lacuna e proponha teste coerente com o objetivo; não invente conversão, audiência ou engajamento. Curtidas não são a meta se a campanha busca outra coisa. Registre no propósito de cada peça qual objetivo ela serve e qual hipótese relevante testa, se houver.',
     'Julgue o conjunto: quantidade compatível com o ciclo, contribuições distintas, equilíbrio de editorias, funções e formatos. Nem toda base precisa virar post agora. Uma base pode originar várias peças com contribuições diferentes.',
     'Considere carrossel quando há progressão relevante; stories para uma conversa breve e encadeada; imagem única para uma ideia concentrada. Não fique preso à imagem única. Não invente vídeo final: Reels ainda não está disponível neste pipeline.',
     'Um lote inteiro no mesmo formato só quando o produtor pediu; do contrário, combine imagem única, carrossel e stories conforme o que cada recorte pede.',
@@ -147,7 +160,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   const usr = JSON.stringify({ campanha: { name: campaign.name, intent: campaign.intent, strategy: campaign.strategy }, ciclo: { start: cycle.start_date, end: cycle.end_date, plan: cycle.plan, objetivo: weekObjective(campaign.strategy, cycle.idx) },
     bases: bases.map(c => ({ ...c, body: { frase:c.body?.frase, texto:String(c.body?.texto??'').slice(0,opts.stock?2500:6000) }, ja_publicado: alreadySaid.get(c.id) ?? [],
       ...(opts.stock ? { material: material(c.id).map(d => ({ id: d.id, title: d.title, summary: d.summary, excerpt: d.excerpt, kind: d.kind })) } : {}) })),
-    historico_relevante:previous, cobertura_historico:{posts:history.length,com_texto:history.filter(p=>p.text.trim()).length}, editorias: permittedEditorials, capacidades: supported, familias: families, receitas: variants.filter(v => families.includes(v.manifestacao_id)) });
+    desempenho_observado:performance, historico_relevante:previous, cobertura_historico:{posts:history.length,com_texto:history.filter(p=>p.text.trim()).length}, editorias: permittedEditorials, capacidades: supported, familias: families, receitas: variants.filter(v => families.includes(v.manifestacao_id)) });
   // Não use um segundo julgamento semântico sobre ideias curtas: com centenas
   // de posts anteriores ele recusava sistematicamente o planejamento (422).
   // A proteção de repetição substantiva CONTINUA na escrita de image/script:

@@ -61,3 +61,45 @@ test('histórico sem atribuição não mistura marcas e conflito explícito não
   expect(belongs({},'bee')).toBe(true);
   expect(belongs({profile_id:'unknown'},'bee')).toBe(false);
 });
+
+import { performanceEvidence, type PerformancePost, type MetricCapture } from '../supabase/functions/_shared/production-performance';
+
+const published=(id:string,over:Partial<PerformancePost>={}):PerformancePost=>({
+  id,attributed_profile_id:'academy',account_id:'ig-a',platform:'instagram',format:'carousel',status:'published',
+  published_at:'2026-12-01T12:00:00Z',published_date:null,content_id:null,editorial_line_id:null,narrative_architecture:null,...over,
+});
+const captured=(id:string,over:Partial<MetricCapture>={}):MetricCapture=>({
+  post_id:id,account_id:'ig-a',source:'api',captured_at:'2026-12-05T12:00:00Z',reach:100,likes:1,...over,
+});
+
+test('desempenho: grupo comparável tem mediana e padrões, não confunde falta de dado com zero',()=>{
+  const posts=[...Array.from({length:3},(_,i)=>published('a'+i,{content_id:'A'})),...Array.from({length:3},(_,i)=>published('b'+i,{content_id:'B'}))];
+  const captures=posts.map(p=>captured(p.id,{likes:p.content_id==='A'?8:1,comments:null}));
+  const result=performanceEvidence(posts,captures,'academy');
+  expect(result.coverage.mature_measured).toBe(6);
+  expect(result.patterns).toEqual(expect.arrayContaining([expect.objectContaining({dimension:'conteudo_mae',value:'A',direction:'above',sample:3,comparison_sample:3,median:8,metric:'likes_por_100_alcancados'})]));
+  expect(result.baselines.some(b=>b.metric.includes('comments'))).toBe(false);
+  expect(result.baselines.find(b=>b.metric==='likes_por_100_alcancados')?.median).toBe(4.5);
+});
+
+test('desempenho: não usa outro perfil, conta, capturas prematuras ou entrega duplicada',()=>{
+  const posts=[
+    published('a'),published('b',{attributed_profile_id:'consulting'}),published('c',{attributed_profile_id:null}),
+    published('d',{account_id:'ig-b'}),published('e'),published('rep',{metadata:{delivery_of:'a'}}),
+  ];
+  const obs=[captured('a'),captured('b'),captured('c'),captured('d',{account_id:'ig-b'}),captured('e',{captured_at:'2026-12-02T12:00:00Z'}),captured('rep')];
+  const result=performanceEvidence(posts,obs,'academy',['ig-a']);
+  expect(result.coverage.unattributed).toBe(1);
+  expect(result.coverage.profile_posts).toBe(4);
+  expect(result.coverage.mature_measured).toBe(1);
+  expect(result.patterns).toEqual([]);
+  expect(result.baselines).toEqual([]);
+});
+
+test('desempenho: LinkedIn sem alcance usa contagens, últimas capturas válidas e zero observado',()=>{
+  const posts=Array.from({length:5},(_,i)=>published('li'+i,{account_id:'li-a',platform:'linkedin',format:'image'}));
+  const obs=posts.flatMap(p=>[captured(p.id,{account_id:'li-a',reach:null,likes:4}),captured(p.id,{account_id:'li-a',reach:null,likes:0,captured_at:'2026-12-06T12:00:00Z'})]);
+  const result=performanceEvidence(posts,obs,'academy',['li-a']);
+  expect(result.baselines).toEqual([expect.objectContaining({metric:'likes',median:0,sample:5,platform:'linkedin'})]);
+  expect(result.patterns).toEqual([]);
+});
