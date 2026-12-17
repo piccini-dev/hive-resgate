@@ -1,6 +1,6 @@
 import { stockPages } from '@/lib/discoveryApi';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -39,7 +39,9 @@ export function ProductionHub(props: Props) {
   const [families, setFamilies] = useState<TemplateFamily[]>([]);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<'plan'|'legacy'|'review'|'destinations'>(cycle.plan?.production ? 'review' : 'plan');
+  // ?view=destinations (link "Escolher conta" da Agenda) abre direto na escolha de contas.
+  const [search] = useSearchParams();
+  const [view, setView] = useState<'plan'|'legacy'|'review'|'destinations'>(cycle.plan?.production ? (search.get('view') === 'destinations' ? 'destinations' : 'review') : 'plan');
   const key = `hive:production-proposal:${cycle.user_id}:${cycle.id}`;
   const [proposal, setProposal] = useState<ProductionProposal | null>(() => {
     try { const p=JSON.parse(localStorage.getItem(key)??'null'); return p && Array.isArray(p.items) && p.items.length<=40 ? p : null; } catch { return null; }

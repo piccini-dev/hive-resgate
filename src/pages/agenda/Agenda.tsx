@@ -1138,7 +1138,11 @@ export function Agenda() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 border-t p-3">
-                <Button variant="accent" size="sm" onClick={() => navigate(`/posts/${selected.id}`, { state: { from: `/agenda?focus=${selected.id}${lens ? `&campaign=${lens}` : ''}` } })}><Edit3 className="mr-1 h-4 w-4" /> Editar</Button>
+                {/* Peça aprovada que pulou a etapa de contas: sem conta ela não pode ser agendada, e a escolha é feita na Produção. */}
+                {!selected.account_id && !isPublished && selected.campaign_id && selected.cycle_id && (
+                  <Button variant="accent" size="sm" data-testid="panel-choose-account" onClick={() => navigate(`/producao?campaign=${selected.campaign_id}&cycle=${selected.cycle_id}&view=destinations`)}>Escolher conta</Button>
+                )}
+                <Button variant={selected.account_id ? 'accent' : 'outline'} size="sm" onClick={() => navigate(`/posts/${selected.id}`, { state: { from: `/agenda?focus=${selected.id}${lens ? `&campaign=${lens}` : ''}` } })}><Edit3 className="mr-1 h-4 w-4" /> Editar</Button>
                 <Button variant="outline" size="sm" onClick={() => setFullView((v) => !v)} data-testid="panel-full">{fullView ? 'Ver resumo' : 'Ver versão completa'}</Button>
                 {when && !isPublished && (
                   <Button variant="ghost" size="sm" className="ml-auto" onClick={() => void backToStandby(selected)} data-testid="panel-unschedule">

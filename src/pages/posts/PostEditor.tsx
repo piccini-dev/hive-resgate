@@ -3,6 +3,7 @@ import { canvasSignature, canvasTextPatch, createEditorQueue, type EditorSnapsho
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate, useParams, useLocation } from 'react-router-dom';
+import { publishErrorIsCurrent } from '@/lib/campaign/home';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ArrowLeft, CheckCircle2, ExternalLink, Loader2, PauseCircle, Save, Send, Wand2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -778,7 +779,7 @@ export function PostEditor() {
         </div>
       )}
 
-      {post.publish_error && (
+      {publishErrorIsCurrent(post) && (
         <div className="border-b border-destructive/30 bg-destructive/10 px-6 py-2 text-xs text-destructive">
           ⚠ Última tentativa falhou: {post.publish_error}
         </div>
