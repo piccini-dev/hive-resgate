@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { territoryPrompt, parseTerritory, parseSemanticLinks, classifyOpportunity, processOpportunity, type TerritoryInput } from '../supabase/functions/_shared/territory';
+import { territoryPrompt, parseTerritory, parseSemanticLinks, classifyOpportunity, prepareOpportunity, processOpportunity, type TerritoryInput } from '../supabase/functions/_shared/territory';
 const input: TerritoryInput = {
  profile:'Liderança', identity:'Organizações como sistemas vivos',
  bases:[{id:'b1',title:'Comunicação nas equipes',thesis:'A comunicação organiza relações.'}],
@@ -69,4 +69,52 @@ test('rejeições explicáveis não devolvem fontes ou texto rejeitado',()=>{
  expect(classifyOpportunity({territory:null,outcome:'none'},input)).toEqual({state:'none',proposal:null,reason:null});
  expect(classifyOpportunity({territory:null,outcome:'waiting'},input)).toEqual({state:'waiting',proposal:null,reason:null});
  expect(classifyOpportunity(null,input)).toEqual({state:'rejected',proposal:null,reason:'response_shape'});
+});
+
+const localInput:TerritoryInput={
+ ...input,
+ sources:Array.from({length:16},(_,i)=>({id:'10000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),document_id:'20000000-0000-4000-8000-'+String(Math.floor(i/2)+1).padStart(12,'0'),title:'Referência '+i,summary:'Evidência '+i,kind:['conceito','caso','pratica'][i%3]})),
+ bases:Array.from({length:12},(_,i)=>({id:'30000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),title:'Base conceitual '+i,thesis:'Tese anterior '+i}))
+};
+const {ids:_legacyIds,...localTerritory}=good.territory;
+const localResponse={...localTerritory,target:null,conflict:false,subthemes:good.territory.subthemes.map((s,i)=>({...s,ids:['S'+(2*i+1),'S'+(2*i+2)]}))};
+test('referências locais em lote de 16 fontes e 12 bases: união e IDs reais na entrega',()=>{
+ const request=prepareOpportunity(localInput)!;
+ expect(request).not.toBeNull();
+ const sent=JSON.parse(request.usr);
+ expect(sent.sources.map((s:{id:string})=>s.id)).toEqual(Array.from({length:16},(_,i)=>'S'+(i+1)));
+ expect(sent.sources.map((s:{document_id:string})=>s.document_id)).toEqual(Array.from({length:16},(_,i)=>'D'+(Math.floor(i/2)+1)));
+ expect(sent.bases.map((b:{id:string})=>b.id)).toEqual(Array.from({length:12},(_,i)=>'B'+(i+1)));
+ expect(request.usr).not.toContain(localInput.sources[0].id);
+ expect(request.usr).not.toContain(localInput.bases[0].id);
+ expect(request.sys).toContain('não inclua territory.ids');
+ const result=request.classify({territory:localResponse});
+ expect(result).toMatchObject({state:'proposed',reason:null,proposal:{target:null,conflict:false,ids:localInput.sources.slice(0,6).map(s=>s.id),subthemes:localResponse.subthemes.map((s,i)=>({...s,ids:localInput.sources.slice(i*2,i*2+2).map(v=>v.id)}))}});
+ expect(request.classify({territory:{...localResponse,target:'B12'}})).toMatchObject({state:'proposed',proposal:{target:localInput.bases[11].id}});
+ // A IA não precisa fornecer uma segunda lista; IDs extras nessa propriedade nunca são usados.
+ expect(request.classify({territory:{...localResponse,ids:['inventado']}})).toEqual(result);
+});
+test('referências locais não aceitam desconhecidas, UUIDs externos, duplicadas no subtema ou destino inexistente',()=>{
+ const request=prepareOpportunity(localInput)!;
+ const withRefs=(refs:string[])=>request.classify({territory:{...localResponse,subthemes:localResponse.subthemes.map((s,i)=>i===0?{...s,ids:refs}:s)}});
+ expect(withRefs(['S1','S17'])).toEqual({state:'rejected',proposal:null,reason:'source_ids'});
+ expect(withRefs(['S1',localInput.sources[1].id])).toEqual({state:'rejected',proposal:null,reason:'source_ids'});
+ expect(withRefs(['S1','S1'])).toEqual({state:'rejected',proposal:null,reason:'subtheme_sources'});
+ expect(request.classify({territory:{...localResponse,target:'B13'}})).toEqual({state:'rejected',proposal:null,reason:'invalid_target'});
+ expect(request.classify({territory:{...localResponse,target:localInput.bases[0].id}})).toEqual({state:'rejected',proposal:null,reason:'invalid_target'});
+ expect(request.classify({territory:null,outcome:'none'})).toEqual({state:'none',proposal:null,reason:null});
+ expect(request.classify({territory:null,outcome:'waiting'})).toEqual({state:'waiting',proposal:null,reason:null});
+});
+test('a união das referências preserva limites e diversidade originais',()=>{
+ const request=prepareOpportunity(localInput)!;
+ const tooFew=localResponse.subthemes.map((s,i)=>i===2?{...s,ids:['S1','S2']}:s);
+ expect(request.classify({territory:{...localResponse,subthemes:tooFew}})).toEqual({state:'rejected',proposal:null,reason:'source_count'});
+ const tooMany=localResponse.subthemes.map((s,i)=>i===2?{...s,ids:Array.from({length:10},(_,j)=>'S'+(j+5))}:s);
+ expect(request.classify({territory:{...localResponse,subthemes:tooMany}})).toEqual({state:'rejected',proposal:null,reason:'source_count'});
+ const noKinds=prepareOpportunity({...localInput,sources:localInput.sources.map(s=>({...s,kind:'conceito'}))})!;
+ expect(noKinds.classify({territory:localResponse})).toEqual({state:'rejected',proposal:null,reason:'source_diversity'});
+ const noDocs=prepareOpportunity({...localInput,sources:localInput.sources.map((s,i)=>i<6?{...s,document_id:localInput.sources[0].document_id}:s)})!;
+ expect(noDocs.classify({territory:localResponse})).toEqual({state:'rejected',proposal:null,reason:'source_diversity'});
+ expect(prepareOpportunity({...localInput,sources:[...localInput.sources,localInput.sources[0]]})).toBeNull();
+ expect(request.classify({territory:{...localResponse,thesis:'curta'}})).toEqual({state:'rejected',proposal:null,reason:'thesis_length'});
 });
