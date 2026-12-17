@@ -140,7 +140,7 @@ test.describe('F31 · revisão compacta e regras visuais',()=>{
       diagram:drawn[Math.min(decides.length,2)-1]??drawn[0],explanation:{}}}),decides);
     const label=async()=>JSON.stringify((await sql<UserPost>(`select * from user_posts where id='${f.pid}'`))[0].carousel_fabric_json);
     await open(page,f.url);await page.getByTestId('action-swap_template').click();
-    const option=page.locator('[data-testid="template-option"][data-template="M03-B"]');
+    const option=page.locator('[data-testid="template-option"][data-template="M03-D"]');
     await expect(option).toContainText('Criado a partir do seu texto');await option.click();
     await page.getByTestId('candidate-apply').click({timeout:60000});
     await expect.poll(label,{timeout:60000}).toContain('Iniciativa do time');
