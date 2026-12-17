@@ -5,7 +5,7 @@
 import { checkRateLimit, errorResponse, getUserGeminiKey, internalUserId, isServiceCall, jsonResponse, logUsage, preflight, userIdFromAuth } from '../_shared/security.ts';
 import { callGeminiJson, parseJsonLoose, svcHeaders } from '../_shared/gemini.ts';
 import { SCAN_BATCH, parseDiscoveries, scanPrompt } from '../_shared/discovery.ts';
-import { territoryPrompt, classifyOpportunity, processOpportunity, TERRITORY_MAX_OUTPUT, type TerritoryInput } from '../_shared/territory.ts';
+import { prepareOpportunity, processOpportunity, TERRITORY_MAX_OUTPUT, type TerritoryInput } from '../_shared/territory.ts';
 
 // deno-lint-ignore no-explicit-any
 type Row = Record<string, any>;
@@ -112,7 +112,7 @@ async function synthesisTick(): Promise<number> {
     method:'POST',body:JSON.stringify({p_run:claim.run_id,p_state:state,p_model:model,p_input:inputTokens,p_output:outputTokens,p_proposal:proposal})
   });
   try {
-    const prompt=territoryPrompt(claim.input);
+    const prompt=prepareOpportunity(claim.input);
     const [setting]=await rest<Row[]>(`/user_settings?user_id=eq.${claim.user_id}&select=gemini_api_key`);
     const key=setting?.gemini_api_key;
     if(!prompt){ await finish('rejected',{reason:'invalid_input'});return 0; }
@@ -133,7 +133,7 @@ async function synthesisTick(): Promise<number> {
     if(!text.trim()) { await finish('rejected',{reason:'empty_response'}); return 0; }
     let decoded: unknown;
     try { decoded=parseJsonLoose<unknown>(text); } catch { await finish('rejected',{reason:'invalid_json'}); return 0; }
-    const {state,proposal,reason}=classifyOpportunity(decoded,claim.input);
+    const {state,proposal,reason}=prompt.classify(decoded);
     // Salva somente o código enumerado quando rejeitado, sem texto bruto ou fontes.
     return (await finish(state,state==='rejected'?{reason}:proposal)) ? 1 : 0;
   } catch(e) {
