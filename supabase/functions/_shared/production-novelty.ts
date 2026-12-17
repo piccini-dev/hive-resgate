@@ -1,3 +1,4 @@
+import { balancedContribution } from './memory-text.ts';
 // Política pura: a Hive tenta outro desdobramento antes de devolver um bloqueio ao produtor.
 export class ProductionValidationError extends Error {
   readonly status = 422;
@@ -207,7 +208,7 @@ export function publishedByBase(
     const list = out.get(p.content_id) ?? [];
     if (list.length >= perBase) continue;
     list.push({ quando: p.created_at.slice(0, 10), plataforma: p.platform, formato: p.format,
-      abordagem: (p.plan_id && approaches.get(p.plan_id)) || null, disse: p.text.slice(0, 400) });
+      abordagem: (p.plan_id && approaches.get(p.plan_id)) || null, disse: balancedContribution(p.text, 600) });
     out.set(p.content_id, list);
   }
   return out;

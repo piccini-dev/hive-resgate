@@ -30,3 +30,34 @@ test('acentos normalizados e termo repetido não cria peso extra',()=>{
   expect(ranked.map(r=>r.candidate.id)).toEqual(['a','b']);
   expect(ranked[0].relevance).toBe(ranked[1].relevance);
 });
+
+import { balancedContribution, belongsToHistoryBrand, contributionText } from '../supabase/functions/_shared/memory-text';
+
+test('memória preserva argumento e conclusão do roteiro, narração e legenda',()=>{
+  const text=contributionText({title:'Post importado',caption:'Legenda #lideranca'},[{title:'Capa',body:'Argumento original',narration:'Uma explicação oral',subtitles:'Uma explicação oral'},{body:'Conclusão concreta'}]);
+  expect(text).toContain('Conclusão concreta');
+  expect(text).toContain('Uma explicação oral');
+  expect(text.match(/Uma explicação oral/g)?.length).toBe(1);
+  expect(text).not.toContain('Post importado');
+  expect(text).not.toContain('#lideranca');
+  const long='ABERTURA '+('a'.repeat(200))+'CENTRO'+('b'.repeat(200))+' CONCLUSÃO';
+  const short=balancedContribution(long,100);
+  expect(short.length).toBeLessThanOrEqual(100);
+  expect(short).toContain('ABERTURA');
+  expect(short).toContain('CONCLUSÃO');
+});
+
+test('histórico sem atribuição não mistura marcas e conflito explícito não vira evidência',()=>{
+  const profiles=new Map([['academy','bee'],['consulting','bee'],['other','outra']]);
+  const campaigns=new Map([['c','bee'],['x','outra']]);
+  const snapshots=new Map([['s','bee']]);
+  const belongs=(p:Parameters<typeof belongsToHistoryBrand>[0],sole:string|null=null)=>belongsToHistoryBrand(p,'bee',profiles,campaigns,snapshots,sole);
+  expect(belongs({profile_id:'academy'})).toBe(true);
+  expect(belongs({profile_id:'consulting'})).toBe(true);
+  expect(belongs({profile_id:'other'})).toBe(false);
+  expect(belongs({profile_id:'academy',campaign_id:'x'})).toBe(false);
+  expect(belongs({context_snapshot_id:'s'})).toBe(true);
+  expect(belongs({},null)).toBe(false);
+  expect(belongs({},'bee')).toBe(true);
+  expect(belongs({profile_id:'unknown'},'bee')).toBe(false);
+});
