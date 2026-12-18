@@ -2,7 +2,7 @@
 // Usa fetch direto pra evitar pendurar como o supabase.functions.invoke faz.
 
 import { SUPABASE_KEY, SUPABASE_URL, supabase } from './supabase';
-import type { AcjContractFields, AcjId, AcjPlanDraft, AcjSignalReading, AcjValidation } from '@/types';
+import type { AcjContractFields, AcjId, AcjPlanDraft, AcjSignalReading, AcjValidation, Calibration } from '@/types';
 import type { ScanResult } from '@/types/discovery';
 
 // Publicação que não pode seguir agora: em andamento por outra execução, ou resultado externo a conferir.
@@ -44,7 +44,7 @@ export interface GenerateContentInput {
   variations?: number;
   profile_id?: string;
   // Minha identidade: amostra de calibração com o perfil em RASCUNHO da sessão (nada é gravado no perfil).
-  calibration?: { session_id: string; profile_ref: string; editorial_ref?: string; narrator?: 'default' | 'authorial'; context_revision?: Record<string, unknown> };
+  calibration?: { session_id: string; profile_ref: string; editorial_ref?: string; narrator?: 'default' | 'authorial'; context_revision?: Record<string, unknown>; theme?: string; refine_of?: string };
 }
 
 // SEED da Hive: a FORMA que o generate-content escolheu junto com o conteudo
@@ -73,10 +73,12 @@ export interface GeneratedVariation {
   virality_reason?: string;
   // So Instagram: template + destaque escolhidos junto com o texto.
   hive_seed?: HiveSeed;
+  // Guardião anti-repetição (criação com check_repeat e calibração): preenchido quando a variação repete algo já dito.
+  repeat?: { verdict: string; reason: string; retried: boolean; of_text: string | null; of_date: string | null } | null;
 }
 
 export interface GenerateContentOutput extends GeneratedVariation {
-  calibration_context?: { revision: Record<string, unknown>; editorial_ref: string };
+  calibration_context?: { revision: Record<string, unknown>; editorial_ref: string; source?: Calibration['source']; library?: string[] };
   success: boolean;
   // Sempre presente. Com variations=1 tem 1 item, e os campos de topo
   // (quote/caption) espelham o primeiro — compat com quem ja chamava assim.

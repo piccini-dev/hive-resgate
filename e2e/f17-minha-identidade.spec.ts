@@ -60,7 +60,7 @@ test.describe('F17 · Minha identidade', () => {
     };
     const calls = await mockSetup(page, b, proposals, [{ id: 'q1', text: 'Quem você quer priorizar primeiro?', why: 'O núcleo do público ainda é hipótese.' }]);
     const gen: Array<Record<string, unknown>> = [];
-    await mockEdge(page, 'generate-content', (body) => ({ success: true, quote: 'Amostra calibrada', caption: 'Legenda calibrada', variations: [{ quote: 'Amostra calibrada', caption: 'Legenda calibrada' }], calibration_context: { revision: (body.calibration as Record<string, unknown>).context_revision, editorial_ref: (body.calibration as Record<string, unknown>).editorial_ref } }), gen);
+    await mockEdge(page, 'generate-content', (body) => ({ success: true, quote: 'Amostra calibrada', caption: 'Legenda calibrada', variations: [{ quote: 'Amostra calibrada', caption: 'Legenda calibrada' }], calibration_context: { revision: (body.calibration as Record<string, unknown>).context_revision, editorial_ref: (body.calibration as Record<string, unknown>).editorial_ref, source: { content_id: 'm1', content_title: 'Mãe de teste', discovery_id: 'd1', discovery_title: 'Recorte de teste', acj: 'ACJ-02' }, library: ['Documento de teste'] } }), gen);
 
     // 1. visão atual (legado carregado)
     await page.goto(`/identidade?marca=${b.brandId}`);
@@ -138,6 +138,12 @@ test.describe('F17 · Minha identidade', () => {
     await page.getByLabel('Tema da amostra').fill('decidir sem garantias');
     await page.getByTestId('calibrate-generate').click();
     await expect(page.getByTestId('calibration-quote')).toHaveText('Amostra calibrada');
+    // A amostra mostra de onde partiu (conteúdo-mãe, recorte e movimento) e o pedido de situação nova não leva refine_of.
+    await expect(page.getByTestId('calibration-source')).toContainText('Mãe de teste');
+    await expect(page.getByTestId('calibration-source')).toContainText('Recorte de teste');
+    await expect(page.getByTestId('calibration-library')).toContainText('Documento de teste');
+    expect(gen.at(-1)?.calibration).toMatchObject({ theme: 'decidir sem garantias' });
+    expect((gen.at(-1)?.calibration as Record<string, unknown>).refine_of).toBeUndefined();
     expect(gen.at(-1)).toMatchObject({ editorial_slug: expect.stringMatching(/^decisoes-/), calibration: { profile_ref: 'new:pc', editorial_ref: 'new:ed', narrator: 'default' } });
     await page.getByLabel('Feedback: Linguagem').fill('ok');
     await page.getByLabel('Lição para este perfil').fill('Na frente C, comece pela decisão concreta.');
@@ -149,6 +155,9 @@ test.describe('F17 · Minha identidade', () => {
     await expect(page.getByTestId('calibration')).toHaveCount(2);
     expect(gen.at(-1)?.briefing).toContain('Na frente C, comece pela decisão concreta.');
     expect(gen.at(-1)?.briefing).toContain('mesmo tema');
+    // Refinar aponta a amostra original (mesma fonte e movimento) e não manda tema de busca.
+    expect(gen.at(-1)?.calibration).toMatchObject({ refine_of: expect.any(String) });
+    expect((gen.at(-1)?.calibration as Record<string, unknown>).theme).toBeUndefined();
     await page.reload();
     await expect(page.getByTestId('calibration').first()).toContainText('Refinamento');
     await nextTo(page, 'activate');

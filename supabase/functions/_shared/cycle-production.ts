@@ -32,15 +32,16 @@ async function pages(path: string) {
     if (page.length < 500) return rows;
   }
 }
-async function motherStock(userId: string, profileId: string, cycleId: string) {
+// A calibração lê o mesmo estoque pela marca (o perfil pode ser um rascunho) e sem ciclo.
+export async function motherStock(userId: string, profileId: string, cycleId: string | null, brandId?: string) {
   // Material sem lista de ids na URL: com dezenas de mães, o in.(...) estoura o tamanho da requisição.
   const [contents, versions, free, discoveries, access] = await Promise.all([
     pages(`/contents?user_id=eq.${userId}&status=neq.discarded&select=id,title,editorial_slug,strategic_function,profile_id,metadata&order=id.asc`),
     pages(`/content_base_versions?user_id=eq.${userId}&status=eq.validated&select=id,content_id,body&order=ordinal.desc,id.asc`),
     // Material reservado pelo próprio ciclo conta como livre: a nova aprovação substitui o lote.
-    pages(`/discovery_availability?content_id=not.is.null&order=discovery_id.asc&user_id=eq.${userId}&or=(state.eq.livre,and(state.eq.reservada,reserved_cycle_id.eq.${cycleId}))&select=discovery_id`),
+    pages(`/discovery_availability?content_id=not.is.null&order=discovery_id.asc&user_id=eq.${userId}&${cycleId ? `or=(state.eq.livre,and(state.eq.reservada,reserved_cycle_id.eq.${cycleId}))` : 'state=eq.livre'}&select=discovery_id`),
     pages(`/knowledge_discoveries?user_id=eq.${userId}&status=eq.active&content_id=not.is.null&select=id,title,summary,excerpt,kind,content_id&order=created_at.asc,id.asc`),
-    pages(`/concept_access_161?user_id=eq.${userId}&profile_id=eq.${profileId}&select=content_id&order=content_id.asc`),
+    pages(`/concept_access_161?user_id=eq.${userId}&${brandId ? `brand_id=eq.${brandId}` : `profile_id=eq.${profileId}`}&select=content_id&order=content_id.asc`),
   ]);
   const latest = new Map<string, Row>();
   for (const v of versions) if (!latest.has(v.content_id)) latest.set(v.content_id, v);

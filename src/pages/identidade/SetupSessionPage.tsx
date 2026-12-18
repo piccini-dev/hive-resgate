@@ -3,6 +3,7 @@
 // Tudo fica salvo na sessão (retomável). A configuração ativa só muda ao ATIVAR.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { calibrationBrief, dimensions, progress } from '@/lib/identity/calibration';
+import { acjName } from '@/lib/acj/library';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, HelpCircle, Link2, Loader2, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
@@ -392,8 +393,10 @@ function CalibrationStep({ s, st, draft, save, onNext, onBackToProfiles, onBackT
       if (!selectedEditorial || !profile) throw new Error('Selecione um perfil e uma editoria aprovados.');
       if (await identityApi.setupCapabilities() !== 2) throw new Error('A atualização da calibração ainda precisa ser publicada no servidor. Sua sessão continua salva.');
       const revision = setupRevision(s);
-      const r = await edge.generateContent({ editorial_slug: selectedEditorial.slug, target_platform: 'linkedin', variations: 1, briefing: calibrationBrief(memory, manual ? theme.trim() : "", source),
-        calibration: { session_id: s.id, profile_ref: profile.id, editorial_ref: selectedEditorial.id, narrator: allowAuthorial ? narrator : 'default', context_revision: revision } });
+      const explored = (s.calibrations ?? []).filter(c => c.profile_ref === profile.id);
+      const r = await edge.generateContent({ editorial_slug: selectedEditorial.slug, target_platform: 'linkedin', variations: 1, briefing: calibrationBrief(memory, manual ? theme.trim() : "", source, explored),
+        calibration: { session_id: s.id, profile_ref: profile.id, editorial_ref: selectedEditorial.id, narrator: allowAuthorial ? narrator : 'default', context_revision: revision,
+          ...(source ? { refine_of: source.id } : manual && theme.trim() ? { theme: theme.trim() } : {}) } });
       if (!r.calibration_context || !currentCalibration(s, { context_revision: r.calibration_context.revision } as Calibration)) throw new Error('A configuração mudou durante a geração. Revise o perfil e as editorias antes de tentar novamente.');
       const v = r.variations?.[0] ?? r;
       if (!v.quote?.trim() && !v.caption?.trim()) throw new Error('A Hive não retornou um texto. Tente novamente.');
@@ -401,7 +404,10 @@ function CalibrationStep({ s, st, draft, save, onNext, onBackToProfiles, onBackT
         throw new Error('A Hive repetiu uma amostra anterior. Escolha uma situação diferente para continuar.');
       }
       const cal: Calibration = { id: crypto.randomUUID(), profile_ref: profile.id, profile_name: profile.name, editorial_slug: selectedEditorial.slug, editorial_ref: selectedEditorial.id, narrator: allowAuthorial ? narrator : 'default', context_revision: revision, theme: source?.theme ?? (manual ? theme.trim() : ""), refined_from: source ? source.refined_from ?? source.id : undefined,
-        sample: { quote: String(v.quote ?? ''), caption: String(v.caption ?? '') }, at: new Date().toISOString() };
+        sample: { quote: String(v.quote ?? ''), caption: String(v.caption ?? '') }, at: new Date().toISOString(),
+        ...(r.calibration_context.source ? { source: r.calibration_context.source } : {}),
+        ...(r.calibration_context.library?.length ? { library: r.calibration_context.library } : {}),
+        ...(v.repeat ? { repeat: { reason: v.repeat.reason, of_text: v.repeat.of_text, of_date: v.repeat.of_date } } : {}) };
       const latest = await identityApi.session(s.id);
       if (!latest || !currentCalibration(latest, cal)) throw new Error('O perfil ou as editorias mudaram durante a geração. Gere outra amostra com a configuração atual.');
       await save({ calibrations: [...(latest.calibrations ?? []), cal], status: 'calibrating' });
@@ -476,6 +482,9 @@ function CalibrationCard({ c, stale, busy, refine, onSave }: { busy: boolean; re
     <div className="scroll-mt-20 space-y-3 rounded-2xl border bg-card p-4" data-testid="calibration" id={'round-' + c.id}>
       <p className="text-xs">{new Date(c.at).toLocaleString('pt-BR')} · {c.narrator === 'authorial' ? 'Voz autoral' : 'Voz principal'}{c.refined_from && ' · Refinamento'}</p>
       <p className="text-xs text-muted-foreground">{stale && <span className="block text-amber-700" data-testid="calibration-stale">Amostra de configuração anterior — preservada como histórico. Gere uma nova para avaliar o contexto atual.</span>}{c.profile_name} · {c.editorial_slug}{c.theme ? ` · ${c.theme}` : ''}</p>
+      {c.source && <p className="text-xs text-muted-foreground" data-testid="calibration-source">{[c.source.content_title && 'Conteúdo-mãe: ' + c.source.content_title, c.source.discovery_title && 'Recorte: ' + c.source.discovery_title, acjName(c.source.acj) && 'Movimento: ' + acjName(c.source.acj)].filter(Boolean).join(' · ')}</p>}
+      {!!c.library?.length && <p className="text-xs text-muted-foreground" data-testid="calibration-library">Biblioteca consultada: {c.library.join(' · ')}</p>}
+      {c.repeat && <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900" data-testid="calibration-repeat">A Hive avaliou que esta amostra retoma algo já dito{c.repeat.of_date ? ' em ' + new Date(c.repeat.of_date).toLocaleDateString('pt-BR') : ''}: {c.repeat.reason} Ela não conta como situação nova; gere outra ou escolha um tema.</p>}
       <p className="font-display text-base font-semibold" data-testid="calibration-quote">{c.sample.quote}</p>
       <p className="whitespace-pre-line text-sm text-muted-foreground">{c.sample.caption}</p>
       {c.refined_from && <a className="text-sm underline" href={'#round-' + c.refined_from}>Comparar com a original</a>}

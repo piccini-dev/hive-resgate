@@ -29,7 +29,8 @@ import {
 import { IG_CAPTION_MAX, IG_SHORTEN_SYS, joinCaption, pickHashtags, splitCaption } from '../_shared/caption-finish.ts';
 import { embedText } from '../_shared/embed.ts';
 import { contractPromptBlock, type AcjContract } from '../_shared/acj.ts';
-import { judgeRepetition, neighborsFor, syncMemory } from '../_shared/content-memory.ts';
+import { judgeRepetition, neighborsFor, syncMemory, type MemoryHit } from '../_shared/content-memory.ts';
+import { calibrationPlan } from '../_shared/calibration-source.ts';
 import { brandScope, contextBlock, emitterHasPhotos, resolveAndSnapshot, speakerLine, userBrandScope, type ResolvedContext } from '../_shared/context.ts';
 import { draftContext } from '../_shared/identity-draft.ts';
 
@@ -66,7 +67,8 @@ interface GenerateInput {
   check_repeat?: boolean;
   // Perfil de comunicação / snapshot de contexto (quem fala · frente · público · intenção).
   profile_id?: string;
-  calibration?: { session_id: string; profile_ref: string; editorial_ref?: string; narrator?: 'default' | 'authorial'; context_revision?: Record<string, unknown> };
+  // theme: assunto pedido pelo produtor (orienta a seleção e a busca). refine_of: amostra que está sendo refinada.
+  calibration?: { session_id: string; profile_ref: string; editorial_ref?: string; narrator?: 'default' | 'authorial'; context_revision?: Record<string, unknown>; theme?: string; refine_of?: string };
   narrator?: 'default' | 'authorial';   // amostra com perfil em rascunho (Minha identidade)
   context_snapshot_id?: string;
   campaign_id?: string;
@@ -267,7 +269,9 @@ async function loadBeeContext(input: GenerateInput, userId: string, rctx: Resolv
       // REAPROVEITAR: a FONTE é o post de referência, não o arsenal. Sem isto o
       // prompt puxava um item de arsenal rotacionado e o modelo gerava sobre OUTRO
       // tema (bug: "gerou conteúdo de outro post"). Então não carrega arsenal aqui.
-      : input.reference_post_id || input.mother_idea
+      // CALIBRAÇÃO: a fonte vem da seleção editorial. O rodízio do arsenal não avança na calibração,
+      // então o mesmo item voltava como tarefa em toda amostra da editoria.
+      : input.reference_post_id || input.mother_idea || input.calibration
         ? Promise.resolve([] as BeeArsenal[])
         // Sem item escolhido: ROTACIONA — pega o item ativo menos usado / mais antigo
         // (metodologia viva: a cada geracao varia o material e evita repetir).
@@ -419,7 +423,7 @@ async function retrieveContext(
   briefing: string | undefined,
   userId: string,
   diversify = false,
-): Promise<string> {
+): Promise<{ text: string; sources: Array<{ title: string; sim: number }> }> {
   const brief = briefing?.trim();
   const focused = brief && brief.length >= 5 ? await matchChunks(apiKey, brief, userId, RAG_TOP_K) : [];
   let theme = await matchChunks(apiKey, themeQuery, userId, diversify ? 14 : (focused.length ? 4 : RAG_TOP_K));
@@ -439,10 +443,11 @@ async function retrieveContext(
     merged.push(r);
     if (merged.length >= 10) break;
   }
-  if (!merged.length) return '';
-  return merged
-    .map((r, i) => `[Trecho ${i + 1} | fonte: ${r.document_title} | sim: ${r.similarity.toFixed(2)}]\n${r.content}`)
-    .join('\n\n---\n\n');
+  return {
+    text: merged.map((r, i) => `[Trecho ${i + 1} | fonte: ${r.document_title} | sim: ${r.similarity.toFixed(2)}]\n${r.content}`).join('\n\n---\n\n'),
+    // Rastro: quais documentos chegaram ao modelo, sem guardar o conteúdo deles.
+    sources: merged.map((r) => ({ title: r.document_title, sim: Number(r.similarity.toFixed(2)) })),
+  };
 }
 
 // Renderiza o catalogo de templates + as regras de escolha (so Instagram).
@@ -1269,8 +1274,16 @@ Deno.serve(async (req: Request) => {
     ].filter(Boolean).join(' . ');
     // Campanhas: a busca focada é a PRÓPRIA IDEIA (antes era o briefing = contexto fixo
     // da campanha → todos os conteúdos da campanha recebiam os mesmos fatos e repetiam casos).
-    const ragFocus = input.mother_idea ? [input.mother_idea.title, input.mother_idea.direction].filter(Boolean).join('. ') : input.briefing;
-    const ragContext = await retrieveContext(apiKey, themeQuery, ragFocus, userId, !!input.mother_idea);
+    // Calibração: a fonte vem da mesma seleção editorial da produção (conteúdo-mãe, recorte e ACJ).
+    // O briefing traz instruções e feedbacks: orienta a escrita, mas NÃO entra na busca. Buscar por
+    // "não repita autonomia" recuperava justamente os trechos sobre autonomia.
+    const plan = input.calibration && rctx
+      ? await calibrationPlan(userId, input.calibration, rctx, !!input.briefing?.startsWith('Refine a amostra')) // cliente anterior ao refine_of
+        .catch((e) => { console.warn('[generate-content] seleção editorial da calibração indisponível:', (e as Error).message); return null; })
+      : null;
+    const ragFocus = input.calibration ? (plan?.focus || input.calibration.theme || undefined)
+      : input.mother_idea ? [input.mother_idea.title, input.mother_idea.direction].filter(Boolean).join('. ') : input.briefing;
+    const { text: ragContext, sources: ragSources } = await retrieveContext(apiKey, themeQuery, ragFocus, userId, !!input.mother_idea);
 
     // Catalogo de templates visuais (so Instagram): faz o modelo pensar FORMA +
     // conteudo juntos e escolher o template com variedade. LinkedIn: null (M01-A fixo).
@@ -1278,8 +1291,9 @@ Deno.serve(async (req: Request) => {
 
     const sys = buildSystemPrompt(ctx, ragContext, input, referencePost, pastArsenalPosts, templates);
     let usr = buildUserPrompt(input, ctx.arsenalItem);
+    if (plan?.brief) usr = `${usr}\n\n${plan.brief}`;
     // ACJ: o movimento relacional orienta a escrita (e a forma, como mais um sinal).
-    let acjBlock = input.acj_context?.trim() ?? '';
+    let acjBlock = input.acj_context?.trim() || plan?.acjBlock || '';
     if (!acjBlock && input.acj_content_id) {
       const [ct] = await fetchRest<AcjContract[]>(`/acj_content_contracts?content_id=eq.${input.acj_content_id}&user_id=eq.${userId}&status=neq.superseded&select=*&order=version.desc&limit=1`).catch(() => []);
       if (ct) acjBlock = contractPromptBlock(ct);
@@ -1317,17 +1331,22 @@ Deno.serve(async (req: Request) => {
     }
 
     // ---- Guardião anti-repetição (só criação nova; adaptação/conteúdo-mãe têm o próprio) ----
-    if (input.check_repeat && !input.reference_post_id && !input.mother_idea) {
+    // Calibração: situação nova também é conferida, contra o publicado E contra as amostras já testadas no perfil.
+    const tested: MemoryHit[] = plan && !plan.refine
+      ? plan.prior.slice(-12).map((p) => ({ post_id: null, platform: null, origin: 'calibracao', text: p.text, said_at: p.at, similarity: 1 })) : [];
+    let guard = 'off';
+    if ((input.check_repeat || (plan && !plan.refine)) && !input.reference_post_id && !input.mother_idea) {
       try {
-        await syncMemory(apiKey, userId, 15).catch(() => null);
+        if (input.check_repeat) await syncMemory(apiKey, userId, 15).catch(() => null);
         const judge = async (vars: typeof parsed.variations) => {
           const texts = vars.map((v) => `${v.quote} — ${String(v.caption ?? '').slice(0, 500)}`);
           const nb = await neighborsFor(apiKey, userId, texts, 4);
-          return (await judgeRepetition(apiKey, texts.map((t, i) => ({ text: t, neighbors: nb[i] })))).verdicts;
+          return (await judgeRepetition(apiKey, texts.map((t, i) => ({ text: t, neighbors: [...tested, ...nb[i]] })))).verdicts;
         };
         let verdicts = await judge(parsed.variations);
         if (verdicts[0]?.verdict === 'repeat') {
-          const fix = `\n\nATENÇÃO: a primeira versão REPETIU um post já publicado (${verdicts[0].of?.said_at?.slice(0, 10) ?? ''}): "${verdicts[0].of?.text.slice(0, 300) ?? ''}". Motivo: ${verdicts[0].reason}. Escreva com tese, entrada, exemplo e estrutura DIFERENTES.`;
+          const what = verdicts[0].of?.origin === 'calibracao' ? 'uma amostra já testada nesta calibração' : 'um post já publicado';
+          const fix = `\n\nATENÇÃO: a primeira versão REPETIU ${what} (${verdicts[0].of?.said_at?.slice(0, 10) ?? ''}): "${verdicts[0].of?.text.slice(0, 300) ?? ''}". Motivo: ${verdicts[0].reason}. Escreva com tese, entrada, exemplo e estrutura DIFERENTES.`;
           const again = await callGemini(apiKey, sys, usr + fix, outputBudget(wanted));
           const parsed2 = parseGeminiJson(again.text, wanted);
           const v2 = await judge(parsed2.variations);
@@ -1338,6 +1357,7 @@ Deno.serve(async (req: Request) => {
           (v as unknown as Record<string, unknown>).repeat = x?.verdict === 'repeat'
             ? { verdict: 'repeat', reason: x.reason, retried: true, of_text: x.of?.text.slice(0, 240) ?? null, of_date: x.of?.said_at ?? null } : null;
         });
+        guard = verdicts[0]?.verdict ?? 'new';
       } catch (e) {
         console.warn('[generate-content] guardião anti-repetição indisponível:', (e as Error).message);
       }
@@ -1381,6 +1401,10 @@ Deno.serve(async (req: Request) => {
         rag_chars: ragContext.length,
         examples_used: ctx.examples.length,
         prompt_chars: sys.length,
+        // Por que este conhecimento foi escolhido: documentos lidos, fonte editorial, ACJ e veredito do guardião.
+        rag_sources: ragSources,
+        repeat_guard: guard,
+        ...(input.calibration ? { calibration: { session_id: input.calibration.session_id, refine: plan?.refine ?? false, source: plan?.source ?? null } } : {}),
       },
     });
 
@@ -1389,7 +1413,7 @@ Deno.serve(async (req: Request) => {
     const first = parsed.variations[0];
     return jsonResponse({
       success: true, ...first, variations: parsed.variations,
-      calibration_context: rctx?.calibration ? { revision: rctx.calibration.revision, editorial_ref: input.calibration?.editorial_ref } : undefined,
+      calibration_context: rctx?.calibration ? { revision: rctx.calibration.revision, editorial_ref: input.calibration?.editorial_ref, source: plan?.source ?? null, library: [...new Set(ragSources.map((r) => r.title))].slice(0, 6) } : undefined,
       context: rctx ? { snapshot_id: rctx.snapshot_id, profile_id: rctx.profile.id, profile_name: rctx.profile.name, summary: rctx.summary, fallback: rctx.fallback } : null,
     });
   } catch (e) {
