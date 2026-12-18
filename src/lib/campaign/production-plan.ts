@@ -1,9 +1,11 @@
-import type { Content, FormatCapability, PieceFormat, PiecePlan, UserPost } from '@/types';
+import type { Content, FormatCapability, PieceFormat, PiecePlan, UserPost, AcjId } from '@/types';
+import { ACJ_IDS } from '@/types/acj';
 export type TemplateFamily = 'M01' | 'M02' | 'M03' | 'M05';
 export interface ProductionItem {
   content_id: string; platform: 'instagram' | 'linkedin'; format: PieceFormat; approach: string; purpose: string;
   architecture: string | null; template_family: TemplateFamily; editorial_slug: string;
   discovery_ids: string[];
+  intent_scope?: 'recorte'; acj_primary?: AcjId; acj_secondary?: AcjId | null; acj_rationale?: string;
 }
 export interface ProductionProposal { summary: string; items: ProductionItem[] }
 // These labels describe the existing compositors/recipes, rather than renamed registry headings.
@@ -20,6 +22,7 @@ export function productionProblems(items: ProductionItem[], bases: Content[], ca
     if (!families.includes(p.template_family)) errors.push(prefix + 'família visual indisponível nesta marca.');
     if (!editorials.includes(p.editorial_slug)) errors.push(prefix + 'escolha uma editoria disponível.');
     if (!p.approach.trim() || !p.purpose.trim()) errors.push(prefix + 'explique a abordagem e o propósito.');
+    if (p.intent_scope === 'recorte' && (!p.acj_primary || !ACJ_IDS.includes(p.acj_primary) || !p.acj_rationale?.trim() || (p.acj_secondary != null && (!ACJ_IDS.includes(p.acj_secondary) || p.acj_secondary === p.acj_primary)))) errors.push(prefix + 'a intenção relacional da Hive está incompleta. Solicite outra proposta.');
     const key = [p.content_id, p.platform, p.format, p.editorial_slug, p.approach.trim().toLowerCase()].join('|');
     if (seen.has(key)) errors.push(prefix + 'repete a mesma abordagem de outra peça. Diferencie sua contribuição.');
     seen.add(key);

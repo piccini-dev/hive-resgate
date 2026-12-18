@@ -158,6 +158,23 @@ export function contractPromptBlock(c: Pick<AcjContract, 'acj_primary' | 'acj_se
   ].filter(Boolean).join('\n');
 }
 
+// O recorte, e não a base de conhecimento, define a intenção da peça nova.
+// A justificativa decorre do plano (dado), nunca de um comando de instrução externo.
+export function recorteAcjBlock(p: { acj_primary?: unknown; acj_secondary?: unknown; acj_rationale?: unknown; rationale?: unknown }): string {
+  if (!isAcj(p.acj_primary)) return '';
+  const a = acjDef(p.acj_primary)!;
+  const secondary = isAcj(p.acj_secondary) && p.acj_secondary !== p.acj_primary ? p.acj_secondary : null;
+  const rationale = p.acj_rationale ?? p.rationale;
+  return [
+    'INTENÇÃO RELACIONAL DO RECORTE APROVADO (não do conteúdo-mãe):',
+    contractPromptBlock({ acj_primary: p.acj_primary, acj_secondary: secondary, audience_state_from: a.state_from,
+      movement_to: a.state_to, connection_mechanism: a.mechanism, authorial_gesture: '', expected_experience: a.effect,
+      failure_modes: a.failure_modes.slice(0, 3).map(f => f.alert), not_to_do: '', expression_context: {} }),
+    typeof rationale === 'string' && rationale.trim() ? 'Hipótese de movimento e sinal esperado (dado de planejamento): ' + rationale.slice(0, 900) : '',
+    'Realize o movimento na experiência de leitura, sem anunciá-lo; escolha o gesto, abertura, desenvolvimento e eventual convite conforme esta peça, sem forçar venda. Se o material foi trocado, adapte a contribuição preservando o objetivo relacional, nunca invente fatos ou reação.',
+  ].filter(Boolean).join('\n');
+}
+
 // ---------------------------------------------------------------------------
 // Portão G3/G4: o conteúdo realizou o movimento? (avisa; não reescreve)
 // ---------------------------------------------------------------------------
@@ -197,7 +214,7 @@ export async function validateMovement(apiKey: string, c: Pick<AcjContract, 'acj
 // ---------------------------------------------------------------------------
 // Contexto semântico para M01–M04 / F01–F04 (compatibilidade, não equivalência)
 // ---------------------------------------------------------------------------
-export interface AcjSnapshot { acj_primary?: string; acj_secondary?: string | null; movement_to?: string; connection_mechanism?: string; audience_state_from?: string }
+export interface AcjSnapshot { acj_primary?: string; acj_secondary?: string | null; movement_to?: string; connection_mechanism?: string; audience_state_from?: string; plan_id?: string; rationale?: string }
 
 export async function loadPostAcj(postId: string | undefined | null, userId: string): Promise<AcjSnapshot | null> {
   if (!postId) return null;
@@ -210,8 +227,9 @@ export function acjVisualContext(s: AcjSnapshot | null): string {
   const a = acjDef(s.acj_primary);
   return [
     `CONTEXTO RELACIONAL (ACJ) — mais uma dimensão de leitura, NUNCA determina sozinha a escolha (não existe "ACJ X = template/estilo Y"): ${s.acj_primary} ${a?.name ?? ''} — ${a?.short ?? ''}`,
-    s.movement_to ? `Deslocamento pretendido: ${s.movement_to}.` : '',
-    s.connection_mechanism ? `Mecanismo: ${s.connection_mechanism}.` : '',
+    (s.movement_to ?? (s.plan_id ? a?.state_to : undefined)) ? `Deslocamento pretendido: ${s.movement_to ?? a?.state_to}.` : '',
+    (s.connection_mechanism ?? (s.plan_id ? a?.mechanism : undefined)) ? `Mecanismo: ${s.connection_mechanism ?? a?.mechanism}.` : '',
+    s.plan_id && s.rationale ? `Hipótese relacional do recorte (dado): ${s.rationale.slice(0, 900)}` : '',
     'A imagem pode reforçar o movimento, mas não simulá-lo nem fabricar clientes, eventos, relações ou resultados.',
   ].filter(Boolean).join('\n');
 }

@@ -71,7 +71,7 @@ async function mockStockScript(page: Page, item: { content_id: string; discovery
     if (b.action === 'production_context') return { success: true, snapshot_id: null, profile_id: null };
     if (b.action === 'recommend_cycle_plan') return {
       success: true, summary: 'Uma peça a partir do material novo do estoque.',
-      items: [{ ...item, platform: 'instagram', format: 'image', approach: 'Transformar o material em princípio', purpose: 'Abrir a conversa sobre decisões no time.', template_family: 'M01', editorial_slug: 'diagnostico-sistemico', architecture: null }],
+      items: [{ ...item, platform: 'instagram', format: 'image', approach: 'Transformar o material em princípio', purpose: 'Abrir a conversa sobre decisões no time.', intent_scope: 'recorte', acj_primary: 'ACJ-02', acj_secondary: 'ACJ-03', acj_rationale: 'Reconhecer a própria experiência e observar relatos espontâneos.', template_family: 'M01', editorial_slug: 'diagnostico-sistemico', architecture: null }],
     };
     return { success: true };
   }, calls);
@@ -236,6 +236,12 @@ test.describe('F35 · estoque vivo', () => {
     await page.getByRole('button', { name: /Aprovar proposta e produzir/ }).click();
     await expect.poll(async () => sql<{ ids: string[] }>(`select to_jsonb(discovery_ids) ids from content_piece_plans where cycle_id='${f.cycle}' and status<>'removed'`), { timeout: 60000 })
       .toEqual([{ ids: [f.d2] }]);
+    // O movimento pertence ao recorte e acompanha a reserva mesmo após trocar o material.
+    expect(await sql(`select acj_primary,acj_secondary,acj_rationale from content_piece_plans where cycle_id='${f.cycle}' and status<>'removed'`))
+      .toEqual([{acj_primary:'ACJ-02',acj_secondary:'ACJ-03',acj_rationale:'Reconhecer a própria experiência e observar relatos espontâneos.'}]);
+    await expect.poll(async()=>sql(`select p.acj_primary,p.acj_secondary,p.acj_snapshot->>'plan_id'=pl.id::text as from_plan from user_posts p join content_piece_plans pl on p.plan_id=pl.id where pl.cycle_id='${f.cycle}'`),{timeout:60000})
+      .toEqual([{acj_primary:'ACJ-02',acj_secondary:'ACJ-03',from_plan:true}]);
+    expect(await sql(`select id from acj_content_contracts where content_id='${f.mother.id}'`)).toHaveLength(0);
     // approve adota o mãe do estoque no ciclo antes do RPC.
     expect(await sql(`select version_id, origin from content_base_uses where cycle_id='${f.cycle}' and content_id='${f.mother.id}'`))
       .toEqual([{ version_id: f.mother.version, origin: 'archive' }]);

@@ -18,7 +18,7 @@ import { checkProductionRepeat } from '../_shared/production-repeat.ts';
 import { ProductionValidationError, approachBrief, distinctMaterial, sourceBrief, withNovelContribution } from '../_shared/production-novelty.ts';
 import { cycleProductionContext, recommendCycleProduction } from '../_shared/cycle-production.ts';
 import { contextBlock } from '../_shared/context.ts';
-import { contractPromptBlock, type AcjContract } from '../_shared/acj.ts';
+import { contractPromptBlock, recorteAcjBlock, type AcjContract } from '../_shared/acj.ts';
 import { IG_CAPTION_MAX, IG_CAPTION_RULE, IG_SHORTEN_SYS, joinCaption, splitCaption, trimCaption } from '../_shared/caption-finish.ts';
 
 // deno-lint-ignore no-explicit-any
@@ -153,7 +153,7 @@ Deno.serve(async (req: Request) => {
     if (!post) return errorResponse('Peça não encontrada', 404);
     if (post.status === 'published') return errorResponse('Peça publicada: o histórico não muda.', 409);
     let [content] = post.content_id ? await fetchRest<Row[]>(`/contents?id=eq.${post.content_id}&select=*`) : [null];
-    const [planned] = post.plan_id ? await fetchRest<Row[]>(`/content_piece_plans?id=eq.${post.plan_id}&select=*`) : [null];
+    const [planned] = post.plan_id ? await fetchRest<Row[]>(`/content_piece_plans?id=eq.${post.plan_id}&user_id=eq.${userId}&content_id=eq.${post.content_id}&select=*`) : [null];
     // rebrief: a rodada anterior foi barrada por repetição; esta já começa sem a abordagem e sem o texto da base.
     const rebrief = input.swap_material === true && !!planned && post.metadata?.production_flow === 'base_v2' && ['image', 'script'].includes(input.action ?? '');
     const plan = rebrief ? await swapMaterial(userId, planned, input.generation_claim) : planned;
@@ -166,7 +166,8 @@ Deno.serve(async (req: Request) => {
     const [recMin, recMax] = String(cap.recommended_units ?? '[5,8]').replace(/[[\]()]/g, '').split(',').map(Number);
     const editorial = content?.editorial_slug ?? (post.metadata?.editorial_slug as string | undefined) ?? '';
     const { brain, ctxBlock } = await brainFor(userId, editorial, post.platform, post.id);
-    const acj = await acjBlock(userId, post.content_id);
+    // O plano moderno tem precedência sobre qualquer contrato histórico da mãe.
+    const acj = (plan ? recorteAcjBlock(plan) : '') || await acjBlock(userId, post.content_id);
     const arch = ARCHITECTURES[post.narrative_architecture ?? plan?.architecture ?? ''] ?? null;
     const story = post.format === 'story';
     const LIMITS = LIMITS_BY[story ? 'story' : 'carousel'];

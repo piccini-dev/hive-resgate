@@ -62,7 +62,7 @@ test('histórico sem atribuição não mistura marcas e conflito explícito não
   expect(belongs({profile_id:'unknown'},'bee')).toBe(false);
 });
 
-import { performanceEvidence, type PerformancePost, type MetricCapture } from '../supabase/functions/_shared/production-performance';
+import { performanceEvidence, recordedRecorteAcj, type PerformancePost, type MetricCapture } from '../supabase/functions/_shared/production-performance';
 
 const published=(id:string,over:Partial<PerformancePost>={}):PerformancePost=>({
   id,attributed_profile_id:'academy',account_id:'ig-a',platform:'instagram',format:'carousel',status:'published',
@@ -102,4 +102,20 @@ test('desempenho: LinkedIn sem alcance usa contagens, últimas capturas válidas
   const result=performanceEvidence(posts,obs,'academy',['li-a']);
   expect(result.baselines).toEqual([expect.objectContaining({metric:'likes',median:0,sample:5,platform:'linkedin'})]);
   expect(result.patterns).toEqual([]);
+});
+
+test('ACJ aprende somente de intenção de recorte congelada e de pares comparáveis',()=>{
+  const tagged=(id:string,acj:string,over:Partial<PerformancePost>={})=>published(id,{
+    plan_id:'plan-'+id,acj_primary:acj,acj_snapshot:{plan_id:'plan-'+id,acj_primary:acj},acj_frozen_at:'2026-12-01T12:00:00Z',...over,
+  });
+  const posts=[...Array.from({length:3},(_,i)=>tagged('a'+i,'ACJ-02')),...Array.from({length:3},(_,i)=>tagged('b'+i,'ACJ-04')),
+    tagged('old','ACJ-01',{acj_snapshot:{contract_id:'mae',acj_primary:'ACJ-01'}}),
+    tagged('draft','ACJ-02',{acj_frozen_at:null}),tagged('foreign','ACJ-02',{attributed_profile_id:'consulting'})];
+  expect(recordedRecorteAcj(posts[6])).toBeNull();
+  expect(recordedRecorteAcj(posts[7])).toBeNull();
+  const evidence=performanceEvidence(posts,posts.map(p=>captured(p.id,{comments:p.id.startsWith('a')?8:1})),'academy');
+  expect(evidence.coverage.recorte_acj_posts).toBe(6);
+  expect(evidence.coverage.recorte_acj_mature_measured).toBe(6);
+  expect(evidence.patterns).toEqual(expect.arrayContaining([expect.objectContaining({dimension:'acj',value:'ACJ-02',direction:'above',sample:3,comparison_sample:3,metric:'comments_por_100_alcancados'})]));
+  expect(evidence.patterns.some(p=>p.dimension==='acj'&&p.value==='ACJ-01')).toBe(false);
 });

@@ -4,6 +4,14 @@ export interface PerformancePost {
   id:string;attributed_profile_id:string|null;account_id:string|null;platform:string;format:string;
   status:string;published_at:string|null;published_date:string|null;
   content_id:string|null;editorial_line_id:string|null;narrative_architecture:string|null;metadata?:Record<string,unknown>|null;
+  acj_primary?:string|null;plan_id?:string|null;acj_snapshot?:Record<string,unknown>|null;acj_frozen_at?:string|null;
+}
+// Só aprendemos da intenção realmente registrada por recorte e congelada ao publicar.
+// ACJ de contrato antigo de conteúdo-mãe não prova intenção individual.
+export function recordedRecorteAcj(post: Pick<PerformancePost,'status'|'plan_id'|'acj_primary'|'acj_snapshot'|'acj_frozen_at'>): string|null {
+  const id=post.acj_primary;
+  return post.status==='published' && post.acj_frozen_at && post.plan_id && post.acj_snapshot?.plan_id===post.plan_id
+    && typeof id==='string' && /^ACJ-0[1-5]$/.test(id) && post.acj_snapshot?.acj_primary===id ? id : null;
 }
 export interface MetricCapture {
   post_id:string;account_id:string|null;source:string|null;captured_at:string;
@@ -25,7 +33,7 @@ const median=(xs:number[])=>{const a=[...xs].sort((x,y)=>x-y);const i=Math.floor
 const rounded=(n:number)=>Math.round(n*100)/100;
 interface Observation{post:PerformancePost;value:number;metric:string;account:string;platform:string;format:string;age:string;source:string}
 export interface PerformanceEvidence{
-  coverage:{published:number;unattributed:number;profile_posts:number;account_posts:number;mature_measured:number;comparable_groups:number};
+  coverage:{published:number;unattributed:number;profile_posts:number;account_posts:number;mature_measured:number;comparable_groups:number;recorte_acj_posts:number;recorte_acj_mature_measured:number};
   patterns:Array<{dimension:string;value:string;platform:string;account_id:string;format:string;maturity:string;source:string;metric:string;sample:number;comparison_sample:number;median:number;comparison_median:number;direction:'above'|'below'}>;
   baselines:Array<{platform:string;account_id:string;format:string;maturity:string;source:string;metric:string;sample:number;median:number}>;
 }
@@ -65,17 +73,18 @@ export function performanceEvidence(posts:readonly PerformancePost[],captures:re
     }
   }
   const baselines:PerformanceEvidence['baselines']=[],patterns:PerformanceEvidence['patterns']=[];
-  const dimensions=[['conteudo_mae','content_id'],['editoria','editorial_line_id'],['arquitetura','narrative_architecture']] as const;
+  const dimensions=[['conteudo_mae','content_id'],['editoria','editorial_line_id'],['arquitetura','narrative_architecture'],['acj','acj_primary']] as const;
   for(const rows of groups.values()){
     if(rows.length<5)continue;
     const {platform,account,format,age,source,metric}=rows[0];
     baselines.push({platform,account_id:account,format,maturity:age,source,metric,sample:rows.length,median:rounded(median(rows.map(r=>r.value)))});
     for(const [dimension,field] of dimensions){
-      const values=[...new Set(rows.map(r=>r.post[field]).filter((x):x is string=>!!x))];
+      const valueOf=(r:Observation)=>dimension==='acj'?recordedRecorteAcj(r.post):r.post[field];
+      const values=[...new Set(rows.map(valueOf).filter((x):x is string=>!!x))];
       for(const value of values){
-        const subset=rows.filter(r=>r.post[field]===value);
+        const subset=rows.filter(r=>valueOf(r)===value);
         // Sem grupo de referência independente não há evidência de efeito.
-        const peers=rows.filter(r=>r.post[field]&&r.post[field]!==value);
+        const peers=rows.filter(r=>valueOf(r)&&valueOf(r)!==value);
         if(subset.length<3||peers.length<3)continue;
         const a=median(subset.map(r=>r.value)),b=median(peers.map(r=>r.value));
         if(Math.abs(a-b)<Math.max(1,.25*b))continue;
@@ -86,7 +95,8 @@ export function performanceEvidence(posts:readonly PerformancePost[],captures:re
   // Limita o prompt; prioriza evidência de amostras maiores e mantém observações
   // favoráveis e desfavoráveis. O modelo deve tratar todas como hipóteses.
   const order=(a:PerformanceEvidence['patterns'][number],b:PerformanceEvidence['patterns'][number])=>Math.min(b.sample,b.comparison_sample)-Math.min(a.sample,a.comparison_sample)||Math.abs(b.median-b.comparison_median)-Math.abs(a.median-a.comparison_median);
-  const top=[...patterns.filter(p=>p.direction==='above').sort(order).slice(0,8),...patterns.filter(p=>p.direction==='below').sort(order).slice(0,8)];
-  return {coverage:{published:published.length,unattributed:published.filter(p=>!p.attributed_profile_id).length,profile_posts:scoped.length,account_posts:accounted.length,mature_measured:latest.size,comparable_groups:baselines.length},
+  const top=[...patterns.filter(p=>p.direction==='above'&&p.dimension!=='acj').sort(order).slice(0,8),...patterns.filter(p=>p.direction==='below'&&p.dimension!=='acj').sort(order).slice(0,8),
+    ...patterns.filter(p=>p.dimension==='acj'&&p.direction==='above').sort(order).slice(0,4),...patterns.filter(p=>p.dimension==='acj'&&p.direction==='below').sort(order).slice(0,4)];
+  return {coverage:{published:published.length,unattributed:published.filter(p=>!p.attributed_profile_id).length,profile_posts:scoped.length,account_posts:accounted.length,mature_measured:latest.size,comparable_groups:baselines.length,recorte_acj_posts:accounted.filter(p=>recordedRecorteAcj(p)).length,recorte_acj_mature_measured:[...latest.values()].filter(({post})=>recordedRecorteAcj(post)).length},
     patterns:top,baselines:baselines.sort((a,b)=>b.sample-a.sample).slice(0,30)};
 }
