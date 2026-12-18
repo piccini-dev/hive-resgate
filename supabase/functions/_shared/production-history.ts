@@ -7,6 +7,7 @@ export interface HistoricalPost extends ContributionPost,HistoryAttribution{
   account_id:string|null;created_at:string;published_at:string|null;published_date:string|null;status:string;
   narrative_architecture:string|null;editorial_line_id:string|null;attributed_profile_id:string|null;
   metadata:Record<string,unknown>|null;text:string;
+  acj_primary?:string|null; acj_snapshot?:Record<string,unknown>|null; acj_frozen_at?:string|null;
 }
 export async function readHistory<T>(path:string):Promise<T>{
   const response=await fetch(`${Deno.env.get('SUPABASE_URL')}/rest/v1${path}`,{headers:svcHeaders()});
@@ -21,7 +22,7 @@ export async function historyPages<T>(path:string):Promise<T[]>{
     if(page.length<500)return rows;
   }
 }
-const postFields='id,platform,format,title,caption,carousel_text,metadata,profile_id,context_snapshot_id,campaign_id,account_id,content_id,plan_id,created_at,published_at,published_date,status,narrative_architecture,editorial_line_id';
+const postFields='id,platform,format,title,caption,carousel_text,metadata,profile_id,context_snapshot_id,campaign_id,account_id,content_id,plan_id,created_at,published_at,published_date,status,narrative_architecture,editorial_line_id,acj_primary,acj_snapshot,acj_frozen_at';
 export async function loadHistoricalPosts(userId:string,brandId:string,opts:{platform?:string;exclude?:string;cycleId?:string|null;includeDeliveries?:boolean}={}):Promise<HistoricalPost[]>{
   const status=opts.cycleId
     ? `or=(status.in.(approved,scheduled,published),and(cycle_id.eq.${opts.cycleId},status.in.(draft,pending_approval)))`

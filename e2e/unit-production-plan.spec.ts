@@ -440,3 +440,34 @@ test('escolha de contas inclui a aprovada de um lote anterior e deixa de fora ra
   expect(destinationPieces(list,'novo').map(x=>x.id)).toEqual(['atual','antiga']);
   expect(destinationPieces(list).map(x=>x.id)).toEqual(['atual','antiga','rascunho-antigo','agendada-antiga']);
 });
+
+test('estoque novo exige ACJ válida por recorte, sem consumir material de candidato inválido',()=>{
+  const choices={baseIds:['mae'],formats:[{platform:'instagram',format:'image'}],families:['M01'],editorialSlugs:['sistemica'],material:new Map([['mae',['d1','d2']]]),requireAcj:true};
+  const candidate=(over:Record<string,unknown>={})=>({content_id:'mae',platform:'instagram',format:'image',approach:'Uma contribuição',purpose:'Servir ao objetivo',editorial_slug:'sistemica',template_family:'M01',discovery_ids:['d1'],...over});
+  const out=usableProductionProposals([
+    candidate({acj_primary:'ACJ-00',acj_rationale:'Hipótese'}),
+    candidate({acj_primary:'ACJ-01',acj_secondary:'ACJ-01',acj_rationale:'Hipótese'}),
+    candidate({acj_primary:'ACJ-02',acj_rationale:'   '}),
+    candidate({acj_primary:'ACJ-02',acj_secondary:null,acj_rationale:'Favorecer identificação; observar relatos espontâneos.'}),
+    candidate({approach:'Outra contribuição',discovery_ids:['d2'],acj_primary:'ACJ-04',acj_secondary:'ACJ-03',acj_rationale:'Propor prática; observar relatos da experiência.'}),
+  ],choices);
+  expect(out).toHaveLength(2);
+  expect(out.map(p=>[p.content_id,p.intent_scope,p.acj_primary,p.acj_secondary,p.discovery_ids])).toEqual([
+    ['mae','recorte','ACJ-02',null,['d1']],['mae','recorte','ACJ-04','ACJ-03',['d2']],
+  ]);
+  expect(out[0].acj_rationale).toContain('relatos espontâneos');
+  expect(usableProductionProposals([candidate()],{...choices,requireAcj:false})).toHaveLength(1);
+  const restricted=usableProductionProposals([
+    candidate({acj_primary:'ACJ-04',acj_rationale:'Não habilitada'}),
+    candidate({acj_primary:'ACJ-02',acj_secondary:'ACJ-04',acj_rationale:'Secundária desativada'}),
+    candidate({acj_primary:'ACJ-02',acj_secondary:null,acj_rationale:'Movimento permitido'}),
+  ],{...choices,enabledAcjs:['ACJ-02']});
+  expect(restricted).toHaveLength(1);
+  expect(restricted[0]).toMatchObject({acj_primary:'ACJ-02',acj_secondary:null,discovery_ids:['d1']});
+});
+test('cliente conserva legado e não aprova intenção relacional incompleta',()=>{
+  expect(check([item()])).toEqual([]);
+  expect(check([item({intent_scope:'recorte'})])).toContain('Peça 1: a intenção relacional da Hive está incompleta. Solicite outra proposta.');
+  expect(check([item({intent_scope:'recorte',acj_primary:'ACJ-02',acj_secondary:'ACJ-02',acj_rationale:'Hipótese'})])).not.toEqual([]);
+  expect(check([item({intent_scope:'recorte',acj_primary:'ACJ-02',acj_secondary:null,acj_rationale:'Relatos espontâneos'})])).toEqual([]);
+});
