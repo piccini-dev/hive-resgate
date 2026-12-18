@@ -24,16 +24,17 @@ export function progress(rows: Calibration[]) {
   return { ready, label, confirmed: confirmed.size, count: rows.length };
 }
 
-// O chamador delimita revisão, perfil e voz. As cenas anteriores são referências
-// negativas para diversidade, nunca evidência para inventar um caso ou depoimento.
-export function calibrationBrief(rows: Calibration[], theme: string, source?: Calibration) {
+// O chamador delimita revisão, perfil e voz das LIÇÕES (rows). As cenas anteriores são referências
+// negativas para diversidade, nunca evidência para inventar um caso ou depoimento. `explored` traz
+// tudo o que o perfil já testou: mudar a configuração ou a voz não apaga o que já foi explorado.
+export function calibrationBrief(rows: Calibration[], theme: string, source?: Calibration, explored: Calibration[] = rows) {
   const rules = rows.flatMap(c => {
     const f = c.feedback;
     if (!f?.learn) return [];
     return [f.lesson, ...dimensions.map(([k, label]) => f[k] && label + ' — ' + f[k])]
       .filter((v): v is string => !!v?.trim()).map(v => v.slice(0, 1200));
   });
-  const scenes = rows.filter(c => c.id !== source?.id).map(c =>
+  const scenes = explored.filter(c => c.id !== source?.id).map(c =>
     [c.theme, c.sample.quote, c.sample.caption.slice(0, 360)].join(' ').slice(0, 650));
   return [
     source ? 'Refine a amostra mantendo o mesmo tema e a situação. Aplique as correções autorizadas. Texto de referência: ' +

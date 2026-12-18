@@ -1,5 +1,40 @@
 import { test, expect } from '@playwright/test';
-import { editorialTerms, rankEditorialCandidates } from '../supabase/functions/_shared/editorial-intelligence';
+import { editorialTerms, leastUsed, pickCalibrationSource, rankEditorialCandidates } from '../supabase/functions/_shared/editorial-intelligence';
+import { calibrationBrief } from '../src/lib/identity/calibration';
+import type { Calibration } from '../src/types';
+
+const stock=[
+  {id:'auto',title:'Autonomia e responsabilidade',text:'autonomia das equipes',recortes:[{id:'a1',title:'Autonomia sem direção',text:'dispersão'},{id:'a2',title:'Delegar decisões',text:'autonomia'}]},
+  {id:'conf',title:'Confiança e conflito',text:'conversas difíceis',recortes:[{id:'c1',title:'Conflito evitado',text:'silêncio nas reuniões'}]},
+  {id:'vazio',title:'Sem material',text:'autonomia',recortes:[]},
+];
+test('calibração: sem tema, a mãe já testada cede lugar e o recorte usado não volta',()=>{
+  const signals=[{text:'autonomia das equipes',weight:3}];
+  expect(pickCalibrationSource(stock,signals,[],false)).toMatchObject({mother:{id:'auto'},recorte:{id:'a1'}});
+  // A instrução "não repita autonomia" não participa: quem afasta a repetição é o uso registrado.
+  expect(pickCalibrationSource(stock,signals,[{content_id:'auto',discovery_id:'a1'}],false)).toMatchObject({mother:{id:'conf'},recorte:{id:'c1'}});
+  expect(pickCalibrationSource(stock,signals,[{content_id:'auto',discovery_id:'a1'},{content_id:'conf',discovery_id:'c1'}],false)).toMatchObject({mother:{id:'auto'},recorte:{id:'a2'}});
+  expect(pickCalibrationSource(stock,signals,[{discovery_id:'a1'},{discovery_id:'a2'},{discovery_id:'c1'}],false)).toBeNull();
+});
+test('calibração: tema pedido pelo produtor decide a mãe, com outro recorte',()=>{
+  const pick=pickCalibrationSource(stock,[{text:'autonomia',weight:5}],[{content_id:'auto',discovery_id:'a1'}],true);
+  expect(pick).toMatchObject({mother:{id:'auto'},recorte:{id:'a2'}});
+});
+test('calibração: a ACJ menos experimentada é a próxima, na ordem das habilitadas',()=>{
+  expect(leastUsed(['ACJ-01','ACJ-03'],[])).toBe('ACJ-01');
+  expect(leastUsed(['ACJ-01','ACJ-03'],['ACJ-01',null])).toBe('ACJ-03');
+  expect(leastUsed(['ACJ-01','ACJ-03'],['ACJ-01','ACJ-03','ACJ-03'])).toBe('ACJ-01');
+  expect(leastUsed([],['ACJ-01'])).toBeNull();
+});
+test('calibração: situações de configurações anteriores continuam na lista do que evitar; as lições, não',()=>{
+  const row=(id:string,quote:string,lesson?:string)=>({id,profile_ref:'p',profile_name:'P',editorial_slug:'e',theme:'',sample:{quote,caption:''},at:'2026-12-18',feedback:lesson?{learn:true,lesson}:undefined}) as Calibration;
+  const old=row('1','Autonomia sem direção vira dispersão','Lição da configuração antiga'), current=row('2','Conflito evitado custa caro','Comece pela decisão concreta');
+  const brief=calibrationBrief([current],'',undefined,[old,current]);
+  expect(brief).toContain('Autonomia sem direção vira dispersão');
+  expect(brief).toContain('Comece pela decisão concreta');
+  expect(brief).not.toContain('Lição da configuração antiga');
+});
+
 
 test('objetivo e recortes relevantes vencem volume de material livre',()=>{
   const abundant={id:'a',title:'Gestão financeira',text:'orçamentos',material:Array(100).fill('planilhas e controles'),used:0};

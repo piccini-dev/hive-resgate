@@ -34,6 +34,10 @@ export interface Calibration {
   context_revision?: Record<string, unknown>;
   editorial_ref?: string;
   narrator?: 'default' | 'authorial';
+  // Rastro da seleção editorial: de onde a amostra partiu e o que o guardião de repetição concluiu.
+  source?: { content_id?: string | null; content_title?: string; discovery_id?: string | null; discovery_title?: string; acj?: string | null } | null;
+  library?: string[];   // documentos da Biblioteca que chegaram ao modelo nesta rodada (só os títulos)
+  repeat?: { reason: string; of_text?: string | null; of_date?: string | null } | null;
 }
 export interface SetupSession {
   id: string; user_id: string; brand_id: string; mode: SetupMode; title: string | null; target_profile_ids: string[]; targets: SetupTarget[];

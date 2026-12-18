@@ -12,6 +12,29 @@ export interface EditorialCandidate {
   used?: number;
 }
 export interface EditorialSignal { text: string; weight: number }
+export interface CalibrationUse { content_id?: string | null; discovery_id?: string | null; acj?: string | null }
+
+// A opção menos usada até aqui; no empate, a ordem da lista.
+export function leastUsed<T>(options: readonly T[], used: readonly unknown[]): T | null {
+  const times = (o: T) => used.filter(u => u === o).length;
+  return [...options].sort((a, b) => times(a) - times(b))[0] ?? null;
+}
+
+// Calibração: explora o acervo em vez de voltar ao mesmo assunto. Sem tema pedido, vence a mãe
+// menos usada nas amostras anteriores entre as mais aderentes; com tema, a aderência decide.
+// Recorte que já virou amostra não volta.
+export function pickCalibrationSource<M extends EditorialCandidate & { recortes: readonly EditorialCandidate[] }>(
+  mothers: readonly M[], signals: readonly EditorialSignal[], used: readonly CalibrationUse[], themed: boolean,
+): { mother: M; recorte: M['recortes'][number]; relevance: number; exploration: boolean } | null {
+  const spent = new Set(used.map(u => u.discovery_id));
+  const open = mothers.map(m => ({ mother: m, recortes: (m.recortes as readonly M['recortes'][number][]).filter(r => !spent.has(r.id)) })).filter(m => m.recortes.length);
+  const ranked = rankEditorialCandidates(open.map(o => ({ id: o.mother.id, title: o.mother.title, text: o.mother.text, open: o,
+    material: o.recortes.map(r => r.title + ' ' + r.text), used: used.filter(u => u.content_id === o.mother.id).length })), signals, 6, themed ? 0 : 2);
+  const best = themed ? ranked[0] : [...ranked].sort((a, b) => (a.candidate.used ?? 0) - (b.candidate.used ?? 0))[0];
+  if (!best) return null;
+  const { mother, recortes } = best.candidate.open;
+  return { mother, recorte: rankEditorialCandidates(recortes, signals, 1)[0].candidate, relevance: best.relevance, exploration: best.exploration };
+}
 
 // IDF reduz o peso das palavras comuns no acervo. O melhor recorte conta tanto
 // quanto a base; centenas de recortes não tornam um mãe automaticamente superior.
