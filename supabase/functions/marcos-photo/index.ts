@@ -11,7 +11,7 @@
 //              → aprovação humana; aprovada entra na biblioteca válida (design_assets)
 //
 // Toda imagem gerada exige aprovação humana antes da publicação (Constituição §11).
-import { errorResponse, getUserGeminiKey, jsonResponse, logUsage, preflight, userIdFromAuth, internalUserId, checkRateLimit } from '../_shared/security.ts';
+import { errorResponse, getUserGeminiKey, jsonResponse, logUsage, preflight, userIdFromAuth, isServiceCall, checkRateLimit } from '../_shared/security.ts';
 import { svcHeaders } from '../_shared/gemini.ts';
 import { acjVisualContext, loadPostAcj } from '../_shared/acj.ts';
 import { PROFILE_VERSION, PRODUCER_ID, type RefPriority } from '../_shared/photo-profile.ts';
@@ -193,8 +193,8 @@ Deno.serve(async (req: Request) => {
   if (cors) return cors;
   if (req.method !== 'POST') return errorResponse('Use POST', 405);
   try {
-    // Serviço (service_role + x-bee-user-id) gera em nome do produtor, como as rotinas automáticas.
-    const userId = internalUserId(req) ?? userIdFromAuth(req);
+    // Serviço (chave atual ou JWT service_role do Vault, validado pelo gateway) gera em nome do produtor.
+    const userId = userIdFromAuth(req) ?? (isServiceCall(req) ? req.headers.get('x-bee-user-id') : null);
     if (!userId) return errorResponse('Nao autenticado', 401);
     const input = (await req.json().catch(() => ({}))) as Row;
     if (input.action === 'review') return jsonResponse({ success: true, ...(await review(userId, input)) });
