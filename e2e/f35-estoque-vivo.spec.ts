@@ -62,13 +62,16 @@ async function stockSetup() {
   if(!voice)throw new Error('Fixture sem perfil ativo');
   await sql(`update campaigns set metadata='{"content_source":"archive"}',profile_id='${voice.id}' where id='${target.id}'`);
   await sql(`update contents set profile_id='${voice.id}' where id='${mother.id}'`);
-  return { ...f, mother, doc, d1, d2, target, cycle: target.cycleIds[0] };
+  // Mesmo contrato do production_context real: snapshot e perfil desta campanha.
+  // O guard_plan_intent exige perfil membro da marca para fixar uma ACJ.
+  const snapshot=await seed('context_snapshots',{brand_id:BEE,profile_id:voice.id,campaign_id:target.id,profile_version:1,summary:'Contexto da campanha E2E F35'});
+  return { ...f, mother, doc, d1, d2, target, cycle: target.cycleIds[0], context:{snapshot_id:snapshot,profile_id:voice.id} };
 }
 // sequence-script no formato do fluxo do estoque. A geração da peça ('image') falha de propósito:
 // o plano continua 'planned' (material reservado) e o teste não depende de render real.
-async function mockStockScript(page: Page, item: { content_id: string; discovery_ids: string[]; version_id: string }, calls: Array<Record<string, unknown>> = []) {
+async function mockStockScript(page: Page, item: { content_id: string; discovery_ids: string[]; version_id: string }, context: {snapshot_id:string;profile_id:string}, calls: Array<Record<string, unknown>> = []) {
   await mockEdge(page, 'sequence-script', (b) => {
-    if (b.action === 'production_context') return { success: true, snapshot_id: null, profile_id: null };
+    if (b.action === 'production_context') return { success: true, ...context };
     if (b.action === 'recommend_cycle_plan') return {
       success: true, summary: 'Uma peça a partir do material novo do estoque.',
       items: [{ ...item, platform: 'instagram', format: 'image', approach: 'Transformar o material em princípio', purpose: 'Abrir a conversa sobre decisões no time.', intent_scope: 'recorte', acj_primary: 'ACJ-02', acj_secondary: 'ACJ-03', acj_rationale: 'Reconhecer a própria experiência e observar relatos espontâneos.', template_family: 'M01', editorial_slug: 'diagnostico-sistemico', architecture: null }],
@@ -212,7 +215,7 @@ test.describe('F35 · estoque vivo', () => {
   test('produção do acervo propõe recortes com material do estoque, troca o material e reserva o escolhido', async ({ page }) => {
     test.setTimeout(180000);
     const f = await stockSetup();
-    const calls = await mockStockScript(page, { content_id: f.mother.id, discovery_ids: [f.d1], version_id: f.mother.version });
+    const calls = await mockStockScript(page, { content_id: f.mother.id, discovery_ids: [f.d1], version_id: f.mother.version }, f.context);
     await page.goto(`/producao?campaign=${f.target.id}&cycle=${f.cycle}`);
     const plan = page.getByTestId('production-plan');
     await expect(plan).toContainText('Posts desta semana');
@@ -237,8 +240,8 @@ test.describe('F35 · estoque vivo', () => {
     await expect.poll(async () => sql<{ ids: string[] }>(`select to_jsonb(discovery_ids) ids from content_piece_plans where cycle_id='${f.cycle}' and status<>'removed'`), { timeout: 60000 })
       .toEqual([{ ids: [f.d2] }]);
     // O movimento pertence ao recorte e acompanha a reserva mesmo após trocar o material.
-    expect(await sql(`select acj_primary,acj_secondary,acj_rationale from content_piece_plans where cycle_id='${f.cycle}' and status<>'removed'`))
-      .toEqual([{acj_primary:'ACJ-02',acj_secondary:'ACJ-03',acj_rationale:'Reconhecer a própria experiência e observar relatos espontâneos.'}]);
+    expect(await sql(`select acj_primary,acj_secondary,acj_rationale,profile_id,context_snapshot_id from content_piece_plans where cycle_id='${f.cycle}' and status<>'removed'`))
+      .toEqual([{acj_primary:'ACJ-02',acj_secondary:'ACJ-03',acj_rationale:'Reconhecer a própria experiência e observar relatos espontâneos.',profile_id:f.context.profile_id,context_snapshot_id:f.context.snapshot_id}]);
     await expect.poll(async()=>sql(`select p.acj_primary,p.acj_secondary,p.acj_snapshot->>'plan_id'=pl.id::text as from_plan from user_posts p join content_piece_plans pl on p.plan_id=pl.id where pl.cycle_id='${f.cycle}'`),{timeout:60000})
       .toEqual([{acj_primary:'ACJ-02',acj_secondary:'ACJ-03',from_plan:true}]);
     expect(await sql(`select id from acj_content_contracts where content_id='${f.mother.id}'`)).toHaveLength(0);
@@ -258,7 +261,7 @@ test.describe('F35 · estoque vivo', () => {
   test('criar os posts da semana em um passo: a Hive propõe e já produz, sem tela de proposta', async ({ page }) => {
     test.setTimeout(180000);
     const f = await stockSetup();
-    const calls = await mockStockScript(page, { content_id: f.mother.id, discovery_ids: [f.d1], version_id: f.mother.version });
+    const calls = await mockStockScript(page, { content_id: f.mother.id, discovery_ids: [f.d1], version_id: f.mother.version }, f.context);
     await page.goto(`/producao?campaign=${f.target.id}&cycle=${f.cycle}`);
     await page.getByRole('button', { name: 'Criar os posts desta semana', exact: true }).click();
     await expect.poll(async () => sql<{ ids: string[] }>(`select to_jsonb(discovery_ids) ids from content_piece_plans where cycle_id='${f.cycle}' and status<>'removed'`), { timeout: 60000 })
@@ -271,7 +274,7 @@ test.describe('F35 · estoque vivo', () => {
   test('aprovar com material já usado em peça produzida é recusado (PT409) e a tela mostra a mensagem', async ({ page }) => {
     test.setTimeout(180000);
     const f = await stockSetup();
-    await mockStockScript(page, { content_id: f.mother.id, discovery_ids: [f.d1], version_id: f.mother.version });
+    await mockStockScript(page, { content_id: f.mother.id, discovery_ids: [f.d1], version_id: f.mother.version }, f.context);
     await page.goto(`/producao?campaign=${f.target.id}&cycle=${f.cycle}`);
     await page.getByRole('button', { name: 'Ver a proposta antes de criar', exact: true }).click();
     await expect(page.getByTestId('production-plan-item')).toHaveCount(1);

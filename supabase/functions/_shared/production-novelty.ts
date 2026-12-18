@@ -135,6 +135,7 @@ export interface ProductionChoices {
   // Estoque: mãe → ids de material livre. Sem o mapa (fluxo antigo), o item não leva material.
   material?: ReadonlyMap<string, readonly string[]>;
   requireAcj?: boolean;
+  enabledAcjs?: readonly string[];
 }
 export function usableProductionProposals(raw: unknown, choices: ProductionChoices): ProposedProductionItem[] {
   if (!Array.isArray(raw)) return [];
@@ -156,8 +157,9 @@ export function usableProductionProposals(raw: unknown, choices: ProductionChoic
     const key = [content_id, platform, format, editorial_slug, approach.toLocaleLowerCase('pt-BR')].join('|');
     if (seen.has(key)) continue;
     // Valide ANTES de consumir material ou registrar a chave de duplicação.
-    const primary = ACJ_IDS.find(id => id === p.acj_primary);
-    const secondary = ACJ_IDS.find(id => id === p.acj_secondary);
+    const enabled = choices.enabledAcjs ?? ACJ_IDS;
+    const primary = ACJ_IDS.find(id => id === p.acj_primary && enabled.includes(id));
+    const secondary = ACJ_IDS.find(id => id === p.acj_secondary && enabled.includes(id));
     const rationale = typeof p.acj_rationale === 'string' ? p.acj_rationale.trim().slice(0, 900) : '';
     if (choices.requireAcj && (!primary || !rationale || (p.acj_secondary != null && (!secondary || secondary === primary)))) continue;
     let discovery_ids: string[] = [];

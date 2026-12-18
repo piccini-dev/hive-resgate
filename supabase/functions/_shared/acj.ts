@@ -35,8 +35,8 @@ export function normMix(m: unknown): Record<AcjId, number> {
 }
 
 // Catálogo curto das 5 (seleção: plano, pauta, atribuição).
-export function acjCatalog(): string {
-  return ACJ_LIBRARY.map((a) => [
+export function acjCatalog(enabled: readonly AcjId[] = ACJ_IDS): string {
+  return ACJ_LIBRARY.filter(a => enabled.includes(a.id)).map((a) => [
     `${a.id} ${a.name} — "${a.short}" ${a.purpose}`,
     `  de: ${a.state_from} → para: ${a.state_to}`,
     `  mecanismo: ${a.mechanism}`,

@@ -457,6 +457,13 @@ test('estoque novo exige ACJ válida por recorte, sem consumir material de candi
   ]);
   expect(out[0].acj_rationale).toContain('relatos espontâneos');
   expect(usableProductionProposals([candidate()],{...choices,requireAcj:false})).toHaveLength(1);
+  const restricted=usableProductionProposals([
+    candidate({acj_primary:'ACJ-04',acj_rationale:'Não habilitada'}),
+    candidate({acj_primary:'ACJ-02',acj_secondary:'ACJ-04',acj_rationale:'Secundária desativada'}),
+    candidate({acj_primary:'ACJ-02',acj_secondary:null,acj_rationale:'Movimento permitido'}),
+  ],{...choices,enabledAcjs:['ACJ-02']});
+  expect(restricted).toHaveLength(1);
+  expect(restricted[0]).toMatchObject({acj_primary:'ACJ-02',acj_secondary:null,discovery_ids:['d1']});
 });
 test('cliente conserva legado e não aprova intenção relacional incompleta',()=>{
   expect(check([item()])).toEqual([]);
