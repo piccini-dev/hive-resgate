@@ -16,7 +16,7 @@ export function CampaignTimeline({ campaigns, lens, onLens }: {
   const start = addDays(today, -Math.round(range * 0.3));
   const pct = (d: Date) => Math.max(0, Math.min(100, (differenceInCalendarDays(d, start) / range) * 100));
   const todayPct = pct(today);
-  const live = campaigns.filter((c) => c.start_date && c.end_date && c.status !== 'ended');
+  const live = campaigns.filter((c) => c.start_date && (c.end_date || c.metadata?.cv === 1) && c.status !== 'ended');
   if (live.length === 0) return null;
   return (
     <section className="rounded-2xl border bg-card p-4" data-testid="campaign-timeline">
@@ -35,7 +35,7 @@ export function CampaignTimeline({ campaigns, lens, onLens }: {
         </div>
         <ul className="space-y-2 pt-3">
           {live.map((c) => {
-            const s = parseISO(c.start_date!), e = parseISO(c.end_date!);
+            const s = parseISO(c.start_date!), e = c.end_date ? parseISO(c.end_date) : addDays(start, range);
             const left = pct(s), right = pct(addDays(e, 1));
             const dimmed = lens && lens !== c.id;
             return (
@@ -45,7 +45,7 @@ export function CampaignTimeline({ campaigns, lens, onLens }: {
                   <span className="flex min-w-0 items-center gap-2 text-xs">
                     <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: c.color ?? '#94A3B8' }} />
                     <span className="truncate font-medium">{c.name}</span>
-                    <span className="shrink-0 text-muted-foreground">{format(s, 'dd MMM', { locale: ptBR })} – {format(e, 'dd MMM', { locale: ptBR })}</span>
+                    <span className="shrink-0 text-muted-foreground">{format(s, 'dd MMM', { locale: ptBR })} – {c.end_date ? format(e, 'dd MMM', { locale: ptBR }) : 'em curso'}</span>
                   </span>
                   <span className="relative h-2.5 rounded-full bg-secondary/60">
                     {right > left && <span className="absolute h-full rounded-full" style={{ left: `${left}%`, width: `${right - left}%`, backgroundColor: c.color ?? '#94A3B8' }} />}

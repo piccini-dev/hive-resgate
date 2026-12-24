@@ -70,7 +70,7 @@ begin
     return to_jsonb(last_cycle);
   end if;
   if p_action is null or p_action not in ('preview','simple','review','summary') then raise exception 'Ação desconhecida.'; end if;
-  if p_action='summary' and c.metadata#>>'{cv_close,mode}' is distinct from 'review' then raise exception 'Revisão não solicitada.'; end if;
+  if p_action='summary' and c.metadata ? 'cv_close' and c.metadata#>>'{cv_close,mode}' is distinct from 'review' then raise exception 'Revisão não solicitada.'; end if;
   select jsonb_build_object('scheduled',count(*) filter(where status='scheduled'),
     'published',count(*) filter(where status='published'),
     'originals',count(distinct coalesce(metadata->>'delivery_of',id::text)) filter(where status='published'))

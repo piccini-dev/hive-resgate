@@ -93,7 +93,7 @@ test.describe('F8 · desempenho e campaign-tick', () => {
     await expect(page.getByTestId('recommendation').first()).toContainText('teve desempenho acima da sua média recente');
   });
 
-  test('campaign-tick (como o cron): encerra campanha vencida, fecha ciclo pronto, não toca campanha não iniciada', async () => {
+  test('campaign-tick (como o cron): mantém campanha aberta após a data (CV-01), fecha ciclo pronto, não toca campanha não iniciada', async () => {
     const acc = await seedAccounts();
     const { id: userId } = e2eUser();
     const short = await seedCampaign({ weeks: 1, name: 'Campanha curta', accountIds: [acc.linkedin] });
@@ -107,9 +107,9 @@ test.describe('F8 · desempenho e campaign-tick', () => {
     const r = await callEdgeAsService<{ success: boolean; today: string; results: Array<{ ended: number; done: number; pautas: unknown[]; errors: string[] }> }>('campaign-tick', { today });
     expect(r.status).toBe(200);
     expect(r.json).toMatchObject({ success: true, today });
-    expect(r.json.results[0]).toMatchObject({ ended: 1, done: 1, pautas: [], errors: [] });
+    expect(r.json.results[0]).toMatchObject({ ended: 0, done: 1, pautas: [], errors: [] });
     const camps = await sql<{ name: string; status: string }>(`select name, status from campaigns where id in ('${short.id}','${running.id}','${idle.id}') order by name`);
-    expect(camps).toEqual([{ name: 'Campanha curta', status: 'ended' }, { name: 'Em andamento', status: 'active' }, { name: 'Não iniciada', status: 'active' }]);
+    expect(camps).toEqual([{ name: 'Campanha curta', status: 'active' }, { name: 'Em andamento', status: 'active' }, { name: 'Não iniciada', status: 'active' }]);
     const cyc = await sql<{ status: string }>(`select status from campaign_cycles where id in ('${running.cycleIds[0]}','${idle.cycleIds[0]}','${idle.cycleIds[1]}') order by status`);
     expect(cyc.map((c) => c.status)).toEqual(['done', 'not_started', 'not_started']);
   });

@@ -4,10 +4,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, ArrowRight, Flag, ImageIcon, Instagram, Linkedin, Loader2, Pause, Pencil, Play, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ImageIcon, Instagram, Linkedin, Loader2, Pause, Pencil, Play, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { CycleReview } from '@/components/campaign/CycleReview';
 import { MixBars } from '@/components/campaign/MixBars';
 import { StrategyMatrix } from '@/components/campaign/StrategyMatrix';
 import { WeeklyLine } from '@/components/campaign/WeeklyLine';
@@ -58,8 +59,8 @@ export function CampaignDetail() {
     const [c, cy, acc] = await Promise.all([campaignApi.get(id), cycleApi.listByCampaign(id), accountApi.list()]);
     setCampaign(c); setCycles(cy); setAccounts(acc);
     if (!cy.length) return;
-    // shortcut: uma consulta só com os ciclos da campanha; paginar se uma campanha passar de centenas de posts.
-    const list = (await db.select<Post>('user_posts', { cycle_id: `in.(${cy.map((x) => x.id).join(',')})`, status: 'neq.archived',
+    // A campanha pode ter mais ciclos do que cabem na URL.
+    const list = (await db.select<Post>('user_posts', { campaign_id: `eq.${id}`, status: 'neq.archived',
       select: 'id,title,platform,format,status,cycle_id,caption,carousel_text,rendered_slides,metadata', order: 'created_at.desc' }))
       .filter((p) => !p.metadata?.delivery_of);
     setPosts(list);
@@ -159,6 +160,7 @@ export function CampaignDetail() {
         )}
       </div>
 
+      <CycleReview key={campaign.id} campaign={campaign} today={today} last={cycles[cycles.length - 1]} reload={load}/>
       {STAGES.map((stage) => {
         const list = inStage(stage.key);
         if (!list.length) return null;
@@ -245,7 +247,7 @@ export function CampaignDetail() {
 
           <div className="space-y-6">
             <section className="space-y-2 rounded-2xl border bg-card p-5" data-testid="campaign-profile">
-              <ProfilePicker value={campaign.profile_id} needsReview={campaign.profile_needs_review}
+              <ProfilePicker disabled={campaign.metadata?.cv === 1} value={campaign.profile_id} needsReview={campaign.profile_needs_review}
                 onChange={(id) => void patch({ profile_id: id, profile_needs_review: false }, 'Perfil de comunicação atualizado — vale para as próximas criações.')} />
             </section>
             {campaign.moment && (
@@ -257,7 +259,7 @@ export function CampaignDetail() {
             )}
             <section className="space-y-2 rounded-2xl border bg-card p-5">
               <label htmlFor="campaign-networks" className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">Redes dos próximos posts</label>
-              <select id="campaign-networks" className={selectClass} value={networkChoice(campaign.metadata?.networks)}
+              <select disabled={campaign.metadata?.cv === 1} id="campaign-networks" className={selectClass} value={networkChoice(campaign.metadata?.networks)}
                 onChange={(e) => void patch({ metadata: { ...campaign.metadata, networks: NETWORK_CHOICES.find((c) => c.key === e.target.value)?.networks ?? [] } }, 'Redes atualizadas. Valem para as próximas propostas da Hive.')}>
                 {NETWORK_CHOICES.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
               </select>
@@ -285,9 +287,7 @@ export function CampaignDetail() {
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Situação da campanha</p>
               <div className="flex flex-wrap gap-2">
                 {campaign.status === 'active' && <Button variant="outline" onClick={() => patch({ status: 'paused' }, 'Campanha pausada.')}><Pause className="h-4 w-4" /> Pausar</Button>}
-                {campaign.status !== 'ended' && (
-                  <Button variant="outline" onClick={() => confirm('Encerrar esta campanha?') && patch({ status: 'ended' }, 'Campanha encerrada.')}><Flag className="h-4 w-4" /> Encerrar</Button>
-                )}
+
                 <Button variant="ghost" onClick={remove}><Trash2 className="h-4 w-4" /> Excluir campanha</Button>
               </div>
             </section>

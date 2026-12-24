@@ -22,6 +22,8 @@ begin
  insert into user_posts(campaign_id,status,scheduled_date,account_id,metadata)
  select c.id,'scheduled',current_date+i,acc,jsonb_build_object('delivery_of',i) from generate_series(1,5)i cross join unnest(array[a,b])acc;
  select jsonb_agg(p order by id) into prior from user_posts p;
+ result:=cv01_action(c.id,'summary',c.updated_at);
+ if result->>'scheduled'<>'10' or (select status from campaigns where id=c.id)<>'active' then raise exception 'prévia'; end if;
  result:=cv01_action(c.id,'simple',c.updated_at);
  if result->>'mode'<>'simple' or result->>'snapshot' is not null then raise exception 'análise indevida'; end if;
  if (select jsonb_agg(p order by id) from user_posts p)<>prior then raise exception 'mudou agenda'; end if;

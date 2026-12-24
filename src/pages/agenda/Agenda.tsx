@@ -209,7 +209,7 @@ export function Agenda() {
   const learnedTimes = useMemo(() => bestTimes(posts, metricsByPost(metrics)), [posts, metrics]);
   // Campanhas que aparecem no calendário (barras): em andamento/planejadas, respeitando a lente.
   const barCampaigns = useMemo(
-    () => campaigns.filter((c) => c.start_date && c.end_date && c.status !== 'ended' && c.status !== 'draft' && (!lens || c.id === lens)),
+    () => campaigns.filter((c) => c.start_date && (c.end_date || c.metadata?.cv === 1) && c.status !== 'ended' && c.status !== 'draft' && (!lens || c.id === lens)),
     [campaigns, lens],
   );
 
@@ -663,7 +663,7 @@ export function Agenda() {
   // Campanhas ativas num dia (barras do calendário).
   const campaignsOn = (day: Date) => {
     const k = dayKey(day);
-    return barCampaigns.filter((c) => c.start_date! <= k && k <= c.end_date!);
+    return barCampaigns.filter((c) => c.start_date! <= k && (!c.end_date || k <= c.end_date));
   };
 
   // Rótulo e navegação dependem da visão (mês / semana / dia).
