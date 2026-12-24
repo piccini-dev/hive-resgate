@@ -322,3 +322,59 @@ test('CV-02 revisão: sem publicação, sem coleta, publicação recente e lacun
   expect(read([rp('a1'),rp('a2')],[rm('a1'),rm('a2',{source:'manual'})])).toEqual(['check_collection','define_objective']);
   expect(read([rp('a1')],[rm('a1')])).toEqual(['define_objective']);
 });
+
+
+import { evaluatePersistedObjective, selectObjectiveVersion, type ObjectiveVersionRow,
+  type PersistentObjectiveData, type FollowerPointRow, type ObjectiveEventRow, type ReconciliationRow } from '../src/lib/campaign/cv02-persistence';
+const pv:ObjectiveVersionRow={id:'goal-1',user_id:'u1',campaign_id:'c',profile_id:'profile',account_id:'a',platform:'instagram',
+  version:1,objective:'instagram_growth',source:'manual',criterion:'Saldo ao fim do ciclo',association_rule:'Conta compartilhada',
+  timezone:'America/Sao_Paulo',effective_from:'2026-12-01',target_count:10,target_revenue_minor:null,currency:null};
+const ps={userId:'u1',campaignId:'c',profileId:'profile',accountId:'a',platform:'instagram' as const};
+const pf=(id:string,day:string,followers:number,overrides:Partial<FollowerPointRow>={}):FollowerPointRow=>({
+  id,user_id:'u1',account_id:'a',source:'manual',sample_day:day,timezone:'America/Sao_Paulo',followers,evidence_ref:'receipt-'+id,...overrides
+});
+const pd=(overrides:Partial<PersistentObjectiveData>={}):PersistentObjectiveData=>({versions:[pv],followers:[],records:[],reconciliations:[],...overrides});
+
+test('CV-02 persistência: versão explicitamente selecionada; versões futuras e outro dono são ignorados',()=>{
+  const newer={...pv,id:'goal-2',version:2,effective_from:'2026-12-05'};
+  const foreign={...pv,id:'foreign',version:5,user_id:'other'};
+  expect(selectObjectiveVersion([pv,newer,foreign],ps,'2026-12-01')?.id).toBe('goal-1');
+  expect(selectObjectiveVersion([pv,newer,foreign],ps,'2026-12-06')?.id).toBe('goal-2');
+  expect(selectObjectiveVersion([pv,newer],{...ps,versionId:'goal-1'},'2026-12-06')?.id).toBe('goal-1');
+  expect(selectObjectiveVersion([pv,{...pv,id:'conflicting'}],ps,'2026-12-01')).toBeNull();
+  expect(evaluatePersistedObjective({...ps,profileId:'other'},ow,pd()).status).toBe('objective_missing');
+});
+
+test('CV-02 persistência: série da conta, mesma fonte e fuso, sem reconstrução de referência anterior à vigência',()=>{
+  const followers=[pf('initial',ow.from,0),pf('final',ow.to,10),
+    pf('other-source',ow.to,999,{source:'instagram_api'}),pf('other-zone',ow.to,999,{timezone:'UTC'}),
+    pf('foreign',ow.to,999,{user_id:'u2'}),pf('other-account',ow.to,999,{account_id:'b'}),pf('no-proof',ow.to,999,{evidence_ref:''}),
+    pf('old','2026-11-24',99)];
+  const result=evaluatePersistedObjective(ps,ow,pd({followers}),{from:'2026-11-24',to:ow.from});
+  if(result.status!=='ready')throw Error('resultado inesperado');
+  expect(result.assessment.count).toMatchObject({current:10,reference:null,targetStatus:'met'});
+  expect(result.assessment.current.attribution).toBe('account_only');
+  const concurrent=evaluatePersistedObjective({...ps,campaignId:'c2'},ow,pd({versions:[{...pv,campaign_id:'c2',id:'c2-goal'}],followers}));
+  if(concurrent.status!=='ready')throw Error('resultado inesperado');
+  expect(concurrent.assessment.count.current).toBe(10);
+  const conflicted=evaluatePersistedObjective(ps,ow,pd({followers:[...followers,pf('contradiction',ow.to,11)]}));
+  if(conflicted.status!=='ready')throw Error('resultado inesperado');
+  expect(conflicted.assessment.count.current).toBeNull();
+});
+
+test('CV-02 persistência: registros e reconciliações só da versão selecionada e do mesmo dono',()=>{
+  const goal={...pv,objective:'relationship' as const,target_count:1};
+  const record:ObjectiveEventRow={id:'r',user_id:'u1',objective_version_id:goal.id,event_key:'event',entity_key:'person',
+    event_day:'2026-12-03',recorded_day:'2026-12-04',trace_ref:'receipt',state:'qualified',confirmed:true,revenue_minor:null};
+  const recon:ReconciliationRow={id:'rec',user_id:'u1',objective_version_id:goal.id,period_from:ow.from,period_to:ow.to,
+    checked_day:'2026-12-10',complete:true,receipt_ref:'receipt'};
+  const records=[record,{...record,id:'other-version',objective_version_id:'goal-2',entity_key:'person2'},
+    {...record,id:'other-user',user_id:'u2',entity_key:'person3'}];
+  const missing=evaluatePersistedObjective(ps,ow,pd({versions:[goal],records,reconciliations:[{...recon,objective_version_id:'goal-2'}]}));
+  if(missing.status!=='ready')throw Error('resultado inesperado');
+  expect(missing.assessment.current.observedCount).toBe(1);
+  expect(missing.assessment.count.current).toBeNull();
+  const confirmed=evaluatePersistedObjective(ps,ow,pd({versions:[goal],records,reconciliations:[recon]}));
+  if(confirmed.status!=='ready')throw Error('resultado inesperado');
+  expect(confirmed.assessment.count).toMatchObject({current:1,targetStatus:'met'});
+});
