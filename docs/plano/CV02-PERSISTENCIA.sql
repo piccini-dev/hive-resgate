@@ -80,7 +80,16 @@ alter table public.cv02_follower_samples enable row level security;
 alter table public.cv02_objective_records enable row level security;
 alter table public.cv02_reconciliations enable row level security;
 revoke all on public.cv02_objective_versions,public.cv02_follower_samples,public.cv02_objective_records,public.cv02_reconciliations from public,anon,authenticated;
-grant select,insert on public.cv02_objective_versions,public.cv02_follower_samples,public.cv02_objective_records,public.cv02_reconciliations to authenticated;
+grant select on public.cv02_objective_versions,public.cv02_follower_samples,public.cv02_objective_records,public.cv02_reconciliations to authenticated;
+-- IDs podem ser fornecidos para repetição idempotente; dono e created_at são do servidor.
+grant insert (id,campaign_id,profile_id,account_id,platform,version,objective,source,criterion,association_rule,timezone,effective_from,target_count,target_revenue_minor,currency)
+  on public.cv02_objective_versions to authenticated;
+grant insert (id,account_id,source,sample_day,timezone,followers,evidence_ref)
+  on public.cv02_follower_samples to authenticated;
+grant insert (id,objective_version_id,event_key,entity_key,event_day,recorded_day,trace_ref,state,confirmed,revenue_minor)
+  on public.cv02_objective_records to authenticated;
+grant insert (id,objective_version_id,period_from,period_to,checked_day,complete,receipt_ref)
+  on public.cv02_reconciliations to authenticated;
 -- A API não tem UPDATE/DELETE: a versão, o evento e a reconciliação são históricos.
 -- A implantação futura pode conceder acesso específico de serviço à integração autorizada.
 
