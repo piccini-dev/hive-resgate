@@ -78,6 +78,31 @@ test.describe('F2 · criação de campanha', () => {
     expect(after.focus).toBe('Foco em alcance no Instagram.');
   });
 
+  test('CV-01 · duas abas criam um único sucessor e revisão permanece no histórico', async ({page}) => {
+    await mockCampaignAI(page);
+    await seedAccounts();
+    await goToProposal(page);
+    await page.getByTestId('weeks-1').click();
+    await page.getByRole('button',{name:'Ativar campanha →'}).click();
+    await page.getByRole('link',{name:'Editar, pausar ou encerrar esta campanha'}).click();
+    await expect(page.getByTestId('cycle-row')).toHaveCount(1);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    const tabs = [page,other];
+    for (const tab of tabs) await tab.getByRole('spinbutton',{name:'Próximo ciclo (dias)'}).fill('10');
+    await Promise.all(tabs.map(tab => tab.getByRole('button',{name:'Planejar próximo ciclo'}).click()));
+    for (const tab of tabs) await expect(tab.getByTestId('cycle-row')).toHaveCount(2);
+    await other.close();
+    const rows = await sql<{idx:number; days:number}>(`select idx,end_date-start_date+1 days from campaign_cycles where user_id='${e2eUser().id}' order by idx`);
+    expect(rows).toEqual([{idx:1,days:7},{idx:2,days:10}]);
+    await page.getByRole('button', {name:'Encerrar',exact:true}).click();
+    await page.getByRole('button', {name:'Encerrar com aprendizado'}).click();
+    await page.getByRole('button', {name:'Confirmar encerramento com leitura'}).click();
+    await expect(page.getByText('Revisão de encerramento', {exact:true})).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('campaign-status')).toHaveText('Encerrada');
+  });
+
   test('pedir outra proposta reenvia o pedido da pessoa; duração personalizada', async ({ page }) => {
     const calls = await mockCampaignAI(page);
     await seedAccounts();

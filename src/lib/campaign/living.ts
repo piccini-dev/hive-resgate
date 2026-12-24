@@ -22,3 +22,10 @@ export function reading(s: Counts) {
     s.measured < s.published ? 'A cobertura é parcial.' : 'A cobertura está completa.',
     'Esses dados sozinhos não comprovam avanço no objetivo.'].join(' ');
 }
+
+// A data do destino determina a execução. O plano mantém o vínculo original.
+export function executionCycle<T extends {campaign_id: string; start_date: string; end_date: string}>(
+  cycles: readonly T[], campaignId: string, day: string,
+): T | undefined {
+  return cycles.find(c => c.campaign_id === campaignId && c.start_date <= day && day <= c.end_date);
+}

@@ -28,3 +28,15 @@ test('CV-01 · dez dias com cadência diária geram dez datas e dez espaços por
   expect(plan.calendar.map(day=>day.slots.length)).toEqual(Array(10).fill(1));
   expect(plan.totals.pieces).toBe(10);
 });
+
+import {executionCycle} from '../src/lib/campaign/living';
+test('CV-01 · uma peça em duas contas pode ser executada em ciclos distintos', () => {
+  const cycles = [
+    {campaign_id:'outra',start_date:'2027-01-01',end_date:'2027-01-20'},
+    {campaign_id:'a',start_date:'2027-01-01',end_date:'2027-01-07'},
+    {campaign_id:'a',start_date:'2027-01-08',end_date:'2027-01-17'},
+  ];
+  expect(executionCycle(cycles,'a','2027-01-07')).toBe(cycles[1]);
+  expect(executionCycle(cycles,'a','2027-01-08')).toBe(cycles[2]);
+  expect(executionCycle(cycles,'a','2027-01-18')).toBeUndefined();
+});
