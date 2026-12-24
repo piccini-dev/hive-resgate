@@ -210,6 +210,7 @@ async function main() {
     for (const folder of ['migrations','rollback','migrations']) await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261223000001_cv01.sql'),'utf8'));
     // CV-02: aplica/rollback/reaplica exclusivamente no banco descartável.
     for (const folder of ['migrations','rollback','migrations']) await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261224000002_cv02_evidence.sql'),'utf8'));
+    for (const folder of ['migrations','rollback','migrations']) await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261224000003_cv02_plan_decisions.sql'),'utf8'));
     await db.query(await readFile(path.join(ROOT,'e2e/local/opportunities.sql'),'utf8'));
     await db.query("NOTIFY pgrst,'reload schema'");
     for(const id of ['media','design','packages']){

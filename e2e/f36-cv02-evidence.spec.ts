@@ -44,6 +44,8 @@ test.describe('CV-02 · evidência real e isolamento', () => {
     await panel.getByRole('button',{name:'Registrar',exact:true}).click();
     await expect(panel.getByText('Evidência registrada.',{exact:false})).toBeVisible();
     await page.reload();
+    await page.getByRole('button',{name:'Planejar próximo ciclo'}).click();
+    await expect(page.getByTestId('cycle-row')).toHaveCount(2);
     await panel.getByRole('button',{name:'Consultar e configurar objetivo'}).click();
     await expect(panel.getByText('Saldo observado na conta')).toBeVisible();
     await panel.getByRole('button',{name:'Avaliar objetivo do ciclo 1'}).click();
@@ -52,6 +54,29 @@ test.describe('CV-02 · evidência real e isolamento', () => {
     const goals=await sql<{target_count:number}>(`select target_count::int from cv02_objective_versions where user_id='${f.userId}'`);
     const followers=await sql<{followers:number}>(`select followers::int from cv02_follower_samples where user_id='${f.userId}'`);
     expect(goals).toEqual([{target_count:0}]);expect(followers).toEqual([{followers:0}]);
+    const decision=panel.getByTestId('cv02-next-cycle-decision');
+    await expect(decision.getByLabel('Orientação')).toHaveValue('collect');
+    await expect(decision.getByRole('option',{name:'Testar um ajuste de estratégia'})).toHaveCount(0);
+    await decision.getByLabel('O que levar ao próximo ciclo e por quê?').fill('Obter a segunda contagem; nenhum saldo comprovado.');
+    await decision.getByRole('button',{name:'Confirmar decisão para o próximo ciclo'}).click();
+    await expect(decision.getByText('Decisão registrada: Corrigir ou completar a medição')).toBeVisible();
+    const [link]=await sql<{target_cycle_id:string;decision:string;follower_ids:string[]}>(`select target_cycle_id,decision,follower_ids from cv02_plan_decisions where user_id='${f.userId}'`);
+    expect(link.decision).toBe('collect');expect(link.follower_ids).toHaveLength(1);
+    await page.goto('/producao?campaign='+f.campaignId+'&cycle='+link.target_cycle_id);
+    await expect(page.getByTestId('cv02-plan-context')).toContainText('Obter a segunda contagem; nenhum saldo comprovado.');
+    const u=e2eUser(),owner=await loginAs(u.email,u.password);
+    other=await createTenant(randomUUID().slice(0,8));
+    const own=await owner.rest<Array<Record<string,unknown>>>('/cv02_plan_decisions?select=*');
+    expect(own.status).toBe(200);expect(own.data).toHaveLength(1);
+    const {id,user_id,created_at,...draft}=own.data[0];
+    const foreign=await other.rest<unknown[]>('/cv02_plan_decisions?select=id');
+    expect(foreign.status).toBe(200);expect(foreign.data).toEqual([]);
+    const post=(user:Tenant,body:object)=>user.rest('/cv02_plan_decisions',{method:'POST',body:JSON.stringify(body)});
+    expect((await post(other,draft)).status).toBe(403);
+    expect((await post(owner,{...draft,source_cycle_id:randomUUID()})).status).toBe(403);
+    expect((await post(owner,{...draft,follower_ids:[randomUUID()]})).status).toBe(403);
+    expect((await owner.rest('/cv02_plan_decisions?id=eq.'+id,{method:'PATCH',body:JSON.stringify({rationale:'Alteração não permitida'})})).status).toBe(403);
+    expect((await owner.rest('/cv02_plan_decisions?id=eq.'+id,{method:'DELETE'})).status).toBe(403);
   });
 
   test('Data API usa JWT real; dono do servidor, evento e revisão, sem acesso cruzado ou mutações',async()=>{

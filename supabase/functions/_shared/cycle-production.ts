@@ -1,4 +1,5 @@
 // Campaign-wide recommendation only: no post/account/schedule is created here.
+import { cv02CycleDirections, CV02_DIRECTION_GUIDANCE } from './cv02-plan-context.ts';
 import { callGeminiJson, fetchRest } from './gemini.ts';
 import { loadBeeContext, renderBrain } from './bee-context.ts';
 import { contextBlock, emitterHasPhotos, resolveAndSnapshot, brandScope } from './context.ts';
@@ -60,6 +61,7 @@ export async function motherStock(userId: string, profileId: string, cycleId: st
 export async function recommendCycleProduction(userId: string, cycleId: string, apiKey: string, opts: { stock?: boolean } = {}) {
   const {cycle,campaign,ctx}=await cycleProductionContext(userId,cycleId);
   const scope = brandScope(ctx);
+  const cv02Directions=await cv02CycleDirections(userId,campaign.id,cycle.id,campaign.account_ids??[],campaign.metadata?.cv===1);
   // Mesma política que guard_plan_intent aplica na aprovação. Não sugerir ACJ desativada.
   const [acjSettings] = opts.stock ? await readHistory<Row[]>(`/brand_intelligence_settings?brand_id=eq.${ctx.brand.id}&select=acj_enabled_ids,acj_instruction`) : [];
   const enabledAcjs=ACJ_IDS.filter(id=>!acjSettings || (Array.isArray(acjSettings.acj_enabled_ids) && acjSettings.acj_enabled_ids.includes(id)));
@@ -172,6 +174,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     'Quando o ciclo traz "objetivo", ele é o objetivo DESTA SEMANA na linha estratégica que o produtor aprovou: a proposta inteira serve a ele, e o summary diz como.',
     'A "intent" da campanha é a fala do produtor. Pedido explícito dele sobre plataforma, formato ou visual (ex.: "mais fotos minhas", "mais stories que posts únicos", "nada de LinkedIn") é ORDEM, não sugestão: cumpra-o na plataforma, no formato e na template_family da maioria das peças, e diga no summary como cumpriu. Em carrossel e stories, a template_family vale para a capa: M02 é capa com foto autoral.',
     'A pré-seleção do acervo considera aderência textual e uma pequena parcela de bases subutilizadas. Não use uma base só porque foi listada nem confunda coincidência lexical com aderência: escolha pelo valor para o público e o objetivo. Explore contribuições pouco usadas quando pertinentes, sem forçar diversidade artificial.',
+    ...(cv02Directions.length?[CV02_DIRECTION_GUIDANCE]:[]),
     'DESEMPENHO OBSERVADO: a pauta aprende automaticamente com a evidência do perfil, conta, rede, formato e maturidade comparáveis. Baselines e padrões têm amostra e mediana; não são causalidade nem regras permanentes de voz. Use padrões favoráveis como hipóteses de contribuição a testar, evite insistir em padrões fracos e mantenha espaço para ângulos novos. Não compare contagem com taxa nem redes diferentes. Sem amostra suficiente, explicite a lacuna e proponha teste coerente com o objetivo; não invente conversão, audiência ou engajamento. Curtidas não são a meta se a campanha busca outra coisa. Registre no propósito de cada peça qual objetivo ela serve e qual hipótese relevante testa, se houver.',
     ...(opts.stock ? [
       'ACJ-00 ORQUESTRA a relação com a audiência a partir da estratégia e do objetivo deste ciclo; não é um rótulo atribuível. Use o catálogo abaixo para decidir QUE deslocamento a peça deve facilitar antes de escolher o recorte, a editoria, o texto e o formato. A mesma mãe pode sustentar ACJs diferentes; jamais classifique ou restrinja a mãe por ACJ. Não há ordem obrigatória, cota rígida, equivalência com editoria/template ou funil de venda. Respeite a direção e exclusões do plano aprovado e as prioridades do ciclo vigente quando houver; se não houver, formule a hipótese relacional no próprio summary, sem pressupor aprovação ou estágio individual da audiência.',
@@ -196,7 +199,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   const usr = JSON.stringify({ campanha: { name: campaign.name, intent: campaign.intent, strategy: campaign.strategy, semanas:campaign.duration_weeks }, ciclo: { semana:cycle.idx, start: cycle.start_date, end: cycle.end_date, plan: cycle.plan, objetivo: weekObjective(campaign.strategy, cycle.idx) },
     bases: bases.map(c => ({ ...c, body: { frase:c.body?.frase, texto:String(c.body?.texto??'').slice(0,opts.stock?2500:6000) }, ja_publicado: alreadySaid.get(c.id) ?? [],
       ...(opts.stock ? { material: material(c.id).map(d => ({ id: d.id, title: d.title, summary: d.summary, excerpt: d.excerpt, kind: d.kind })) } : {}) })),
-    desempenho_observado:performance, ...(opts.stock?{jornada_relacional:journeyContext}:{}), historico_relevante:previous, cobertura_historico:{posts:history.length,com_texto:history.filter(p=>p.text.trim()).length}, editorias: permittedEditorials, capacidades: supported, familias: families, receitas: variants.filter(v => families.includes(v.manifestacao_id)) });
+    desempenho_observado:performance, ...(cv02Directions.length?{orientacoes_cv02:cv02Directions}:{}), ...(opts.stock?{jornada_relacional:journeyContext}:{}), historico_relevante:previous, cobertura_historico:{posts:history.length,com_texto:history.filter(p=>p.text.trim()).length}, editorias: permittedEditorials, capacidades: supported, familias: families, receitas: variants.filter(v => families.includes(v.manifestacao_id)) });
   // Não use um segundo julgamento semântico sobre ideias curtas: com centenas
   // de posts anteriores ele recusava sistematicamente o planejamento (422).
   // A proteção de repetição substantiva CONTINUA na escrita de image/script:

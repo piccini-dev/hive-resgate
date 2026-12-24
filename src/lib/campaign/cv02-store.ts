@@ -100,7 +100,9 @@ export function createCv02Store(options:Cv02StoreOptions){
         ...filters,and:filterRange('period_from',from,w.to),checked_day:'lte.'+w.asOf,select:SELECTS.reconciliations},signal);
     }
     guard(s);
-    return evaluatePersistedObjective({...s,versionId:goal.id},w,data,ref);
+    const result=evaluatePersistedObjective({...s,versionId:goal.id},w,data,ref);
+    if(result.status!=='ready')return result;
+    return {...result,inputIds:{followers:data.followers.map(r=>r.id).sort(),records:data.records.map(r=>r.id).sort(),reconciliations:data.reconciliations.map(r=>r.id).sort()}};
   }
   const currentDay=(timezone:string)=>localDay(options.now?.()??new Date(),timezone);
   async function insertOne<T extends {id:string;user_id:string}>(s:VersionSelection,table:string,row:{id:string},signal?:AbortSignal):Promise<T>{

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { immediateSuccessor } from '@/lib/campaign/cv02-handoff';
 import { Button } from '@/components/ui/button';
 import { CampaignObjectiveEvidence, cv02EvidenceEnabled } from './CampaignObjectiveEvidence';
 import { loadCampaignEvidence } from '@/lib/campaign/cv02-api';
@@ -107,6 +108,6 @@ export function CampaignPerformance({campaign,cycles,accounts,today}:Props){
         <p className="text-sm text-muted-foreground">A avaliação não altera a pauta, a agenda nem incorpora aprendizados automaticamente.</p>
       </div>
     </div>}
-    <CampaignObjectiveEvidence campaign={campaign} accounts={accounts} today={today} cycle={selected}/>
+    <CampaignObjectiveEvidence campaign={campaign} accounts={accounts} today={today} cycle={selected} successor={immediateSuccessor(campaign,selected,cycles)}/>
   </section>;
 }

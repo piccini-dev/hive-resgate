@@ -498,3 +498,22 @@ test('CV-02 interface: meta ausente não é zero; dinheiro em centavos e fim inc
   expect(cycleObjectiveWindow('2026-12-28','2026-12-31','2027-01-01')).toEqual({from:'2026-12-28',to:'2027-01-01',asOf:'2027-01-01'});
   expect(()=>cycleObjectiveWindow('2026-12-30','2026-12-28','2026-12-30')).toThrow();
 });
+
+import { buildReviewDecision, immediateSuccessor, suggestedDecision } from '../src/lib/campaign/cv02-handoff';
+import type { Campaign, CampaignCycle } from '../src/types/campaign';
+test('CV-02 decisão: lacuna gera coleta, escopo restrito ao sucessor, ids de entrada e zero preservados',async()=>{
+  const m=memoryTransport((table)=>table==='cv02_objective_versions'?[sv]:table==='cv02_follower_samples'?[{...pf(sid(9),sw.from,0),user_id:ss.userId,account_id:ss.accountId}]:[]);
+  const reading=await createCv02Store({transport:m.transport,enabled:()=>true,userId:()=>ss.userId}).load(ss,sw);
+  if(reading.status!=='ready')throw Error('resultado inesperado');
+  const c:Campaign={id:ss.campaignId,user_id:ss.userId,profile_id:ss.profileId,account_ids:[ss.accountId],metadata:{cv:1},status:'active',name:'E2E',type:'organica',cadence:{},created_at:'',updated_at:''};
+  const source={id:sid(11),campaign_id:c.id,user_id:c.user_id,idx:1,start_date:sw.from,end_date:'2026-12-07',status:'done'} as CampaignCycle;
+  const target={...source,id:sid(12),idx:2,start_date:sw.to,end_date:'2026-12-14',status:'not_started'} as CampaignCycle;
+  expect(immediateSuccessor(c,source,[target])).toBe(target);
+  expect(immediateSuccessor(c,source,[{...target,status:'planned'}])).toBeUndefined();
+  expect(suggestedDecision(reading)).toBe('collect');
+  const draft=buildReviewDecision(c,source,target,reading,'collect','Conferir segunda contagem.');
+  expect(draft).toMatchObject({source_cycle_id:source.id,target_cycle_id:target.id,objective_version_id:sv.id,follower_ids:[sid(9)],decision:'collect',snapshot:{complete:false}});
+  expect(draft).not.toHaveProperty('user_id');
+  expect(()=>buildReviewDecision(c,source,target,reading,'test_adjustment','Ajuste')).toThrow('Complete');
+  expect(()=>buildReviewDecision(c,source,{...target,idx:3},reading,'collect','Ajuste')).toThrow('indisponível');
+});

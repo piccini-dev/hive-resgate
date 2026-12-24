@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Cv02NextCycleDecision } from './Cv02NextCycleDecision';
 import { Button } from '@/components/ui/button';
 import { db, getCurrentUserId } from '@/lib/db';
 import { createCv02Store } from '@/lib/campaign/cv02-store';
@@ -16,7 +17,7 @@ const inputClass='block w-full rounded-md border border-input bg-background p-2 
 const dateLabel=(d:string)=>d.split('-').reverse().join('/');
 const numberLabel=(n:number|null)=>n===null?'Não comprovado':n.toLocaleString('pt-BR');
 const stateLabels:Record<ObjectiveRecord['state'],string>={qualified:'Qualificado',accepted:'Aceita',paid:'Pago',refunded:'Estorno total',rejected:'Rejeitado',pending:'Pendente'};
-type Props={campaign:Campaign;accounts:SocialAccount[];today:string;cycle?:CampaignCycle};
+type Props={campaign:Campaign;accounts:SocialAccount[];today:string;cycle?:CampaignCycle;successor?:CampaignCycle};
 type Assessment=Awaited<ReturnType<typeof store.load>>;
 const errorText=(e:unknown)=>e instanceof Error&&!/^HTTP |network|fetch/i.test(e.message)?e.message:'Não foi possível confirmar a operação. Consulte novamente antes de repetir.';
 
@@ -24,7 +25,7 @@ export function CampaignObjectiveEvidence(props:Props){
   if(!cv02EvidenceEnabled||!canObjectivePanel(props.campaign))return null;
   return <ObjectiveAccounts {...props}/>;
 }
-function ObjectiveAccounts({campaign,accounts,today,cycle}:Props){
+function ObjectiveAccounts({campaign,accounts,today,cycle,successor}:Props){
   const eligible=accounts.filter(a=>campaign.account_ids.includes(a.id)&&objectiveOptions(a.platform).length);
   const [accountId,setAccountId]=useState(eligible[0]?.id??'');
   const selected=eligible.find(a=>a.id===accountId)??eligible[0];
@@ -36,10 +37,10 @@ function ObjectiveAccounts({campaign,accounts,today,cycle}:Props){
         {eligible.map(a=><option key={a.id} value={a.id}>{a.label}</option>)}
       </select></label>
     </div>
-    <ObjectiveAccount key={selected.id+':'+(cycle?.id??'setup')} campaign={campaign} account={selected} today={today} cycle={cycle}/>
+    <ObjectiveAccount key={selected.id+':'+(cycle?.id??'setup')} campaign={campaign} account={selected} today={today} cycle={cycle} successor={successor}/>
   </section>;
 }
-function ObjectiveAccount({campaign,account,today,cycle}:{campaign:Campaign;account:SocialAccount;today:string;cycle?:CampaignCycle}){
+function ObjectiveAccount({campaign,account,today,cycle,successor}:{campaign:Campaign;account:SocialAccount;today:string;cycle?:CampaignCycle;successor?:CampaignCycle}){
   const scope:VersionSelection={userId:campaign.user_id,campaignId:campaign.id,profileId:campaign.profile_id!,
     accountId:account.id,platform:account.platform as 'instagram'|'linkedin'};
   const options=objectiveOptions(account.platform);
@@ -199,6 +200,7 @@ function ObjectiveAccount({campaign,account,today,cycle}:{campaign:Campaign;acco
         {assessment.assessment.revenue&&<p>Receita líquida: {assessment.assessment.revenue.current===null?'Não comprovada':(assessment.assessment.revenue.current/100).toLocaleString('pt-BR',{style:'currency',currency:assessment.goal.currency??'BRL'})}</p>}
         <p>{assessment.assessment.current.attribution==='account_only'?'Evolução da conta; não atribuída exclusivamente à campanha.':
           'Associação verificável, não demonstra causalidade.'}</p>
+        <Cv02NextCycleDecision key={assessment.goal.id+':'+(successor?.id??'none')} campaign={campaign} source={cycle} target={successor} reading={assessment}/>
         <p>{assessment.assessment.count.targetStatus==='met'?'Meta atingida':assessment.assessment.count.targetStatus==='not_met'?'Meta não atingida':'Meta ou resultado inconclusivo.'}</p>
       </div>}
     </div>}
