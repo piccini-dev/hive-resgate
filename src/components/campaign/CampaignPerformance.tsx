@@ -63,7 +63,7 @@ export function CampaignPerformance({campaign,cycles,accounts,today}:Props){
       <div className="text-sm text-muted-foreground">
         <p>Leitura em {formatInZone(reading.window.asOf)} · {scheduleTimeZone()}</p>
         {campaign.intent&&<p className="mt-1 text-foreground"><strong>Intenção:</strong> {campaign.intent}</p>}
-        <p>Próxima revisão sugerida: {dateLabel(selected.end_date)}. Atualize após a maturação das últimas entregas.</p>
+        <p>{selected.end_date>today?<>Próxima revisão sugerida: {dateLabel(selected.end_date)}.</>:<>Revisão disponível desde {dateLabel(selected.end_date)}.</>} Atualize após a maturação das últimas entregas.</p>
       </div>
       {reading.accounts.length===0&&<p className="text-sm">Não há conta elegível para avaliação.</p>}
       <div className="grid gap-3 md:grid-cols-2">
