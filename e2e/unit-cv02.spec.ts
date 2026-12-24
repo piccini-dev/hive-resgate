@@ -147,3 +147,83 @@ test('CV-02 leitura: legado e perfil não revisado não entram automaticamente',
   expect(readCampaignEvidence({ ...rc, metadata: {} }, ra, [rp('a1')], [], [rm('a1')], rw)).toEqual({ status: 'review_required' });
   expect(readCampaignEvidence({ ...rc, profile_needs_review: true }, ra, [rp('a1')], [], [rm('a1')], rw)).toEqual({ status: 'review_required' });
 });
+
+
+import { evaluateObjective, previousEquivalent, followerSampleFromSnapshot,
+  type ObjectiveScope, type ObjectiveRecord, type ObjectiveReconciliation, type ObjectiveWindow } from '../src/lib/campaign/cv02-objectives';
+const ow: ObjectiveWindow = { from: '2026-12-01', to: '2026-12-08', asOf: '2026-12-12' };
+const os: ObjectiveScope = { campaignId: 'c', profileId: 'profile', accountId: 'a', platform: 'instagram',
+  objective: 'relationship', source: 'manual', criterionId: 'qualified-v1' };
+const or = (id: string, overrides: Partial<ObjectiveRecord> = {}, s = os): ObjectiveRecord => ({
+  ...s, eventId: id, entityId: id, eventDay: '2026-12-03', recordedDay: '2026-12-04',
+  traceId: 'proof-' + id, state: 'qualified', confirmed: true, ...overrides,
+});
+const oc = (s = os, overrides: Partial<ObjectiveReconciliation> = {}): ObjectiveReconciliation => ({
+  ...s, from: ow.from, to: ow.to, checkedDay: '2026-12-10', complete: true, receiptId: 'check-a', ...overrides,
+});
+
+test('CV-02 objetivo: zero exclusivamente após reconciliação explícita; revogação ou janela aberta impede zero', () => {
+  expect(evaluateObjective(os, ow, {}, {count: 3}).count).toMatchObject({current: null, targetStatus: 'unknown'});
+  expect(evaluateObjective(os, ow, {reconciliations: [oc()]}, {count: 3}).count).toMatchObject({current: 0, targetStatus: 'not_met'});
+  expect(evaluateObjective(os, ow, {reconciliations: [oc(), oc(os, {complete:false, checkedDay:'2026-12-11'})]}).count.current).toBeNull();
+  expect(evaluateObjective(os, {...ow, asOf:'2026-12-05'}, {reconciliations: [oc()]}).count.current).toBeNull();
+  expect(evaluateObjective(os, ow, {records:[or('x', {eventDay:'invalid'})], reconciliations:[oc()]}).count.current).toBeNull();
+});
+
+test('CV-02 objetivo: autoridade e relacionamento contam pessoas qualificadas únicas, não mensagens ou curtidas', () => {
+  const authority: ObjectiveScope = {...os, platform:'linkedin', objective:'linkedin_authority'};
+  const rs = [or('1',{entityId:'person'},authority), or('2',{entityId:'person'},authority),
+    or('3',{state:'rejected'},authority), or('4',{profileId:'other'},authority),
+    or('5',{source:'different'},authority), or('6',{eventDay:ow.to},authority)];
+  const partial = evaluateObjective(authority,ow,{records:rs});
+  expect(partial.current.observedCount).toBe(1);
+  expect(partial.count.current).toBeNull();
+  const good = evaluateObjective(authority,ow,{records:rs,reconciliations:[oc(authority)]},{count:1});
+  expect(good.count).toMatchObject({current:1,targetStatus:'met'});
+  expect(good.interpretation).toBe('associated');
+  const noTrace = evaluateObjective(authority,ow,{records:[...rs,or('7',{traceId:null},authority)],reconciliations:[oc(authority)]});
+  expect(noTrace.current.ambiguous).toBe(1);
+  expect(noTrace.count.current).toBeNull();
+});
+
+test('CV-02 objetivo: B2B só considera oportunidades aceitas únicas com cadeia verificável', () => {
+  const b2b: ObjectiveScope = {...os, platform:'linkedin', objective:'b2b_opportunity', source:'crm'};
+  const records = [or('a',{state:'accepted',entityId:'opp-1'},b2b), or('duplicate',{state:'accepted',entityId:'opp-1',traceId:'proof-a'},b2b),
+    or('b',{state:'rejected'},b2b), or('c',{state:'accepted',campaignId:'other'},b2b)];
+  expect(evaluateObjective(b2b,ow,{records,reconciliations:[oc(b2b)]}).count.current).toBe(1);
+  expect(evaluateObjective(b2b,ow,{records:[...records,or('d',{state:'accepted',confirmed:false},b2b)],reconciliations:[oc(b2b)]}).count.current).toBeNull();
+});
+
+test('CV-02 objetivo: vendas deduplicadas, estorno e receita líquida, moeda e prova comercial', () => {
+  const sales: ObjectiveScope = {...os, objective:'formation_sale', source:'orders', currency:'BRL'};
+  const records = [or('p1',{state:'paid',revenueMinor:12000},sales),
+    or('p1-duplicate',{entityId:'p1',state:'paid',revenueMinor:12000,traceId:'proof-p1'},sales),
+    or('p2',{state:'paid',revenueMinor:20000},sales),
+    or('p2-refund',{entityId:'p2',state:'refunded',revenueMinor:0,recordedDay:'2026-12-09'},sales),
+    or('p3',{state:'paid',revenueMinor:5000},sales),
+    or('p3-adjustment',{entityId:'p3',state:'paid',revenueMinor:3000,recordedDay:'2026-12-10'},sales),
+    or('other-currency',{state:'paid',revenueMinor:90000,currency:'USD'},sales)];
+  const result=evaluateObjective(sales,ow,{records,reconciliations:[oc(sales)]},{count:2,revenueMinor:15000});
+  expect(result.count).toMatchObject({current:2,targetStatus:'met'});
+  expect(result.revenue).toMatchObject({current:15000,targetStatus:'met'});
+  const missing = evaluateObjective(sales,ow,{records:[...records,or('p4',{state:'paid',revenueMinor:null},sales)],reconciliations:[oc(sales)]});
+  expect(missing.count.current).toBe(3);
+  expect(missing.revenue?.current).toBeNull();
+});
+
+test('CV-02 objetivo: saldo compartilhado da conta, referência equivalente e nenhum ponto reconstruído', () => {
+  const growth: ObjectiveScope = {...os, objective:'instagram_growth', source:'instagram_api'};
+  const followers = [{account_id:'a',source:'instagram_api',date:'2026-11-24',followers:100},
+    {account_id:'a',source:'instagram_api',date:ow.from,followers:110},
+    {account_id:'a',source:'instagram_api',date:ow.to,followers:125}];
+  expect(previousEquivalent(ow)).toEqual({from:'2026-11-24',to:ow.from,asOf:ow.asOf});
+  const measured = evaluateObjective(growth,ow,{followers},{count:10},{from:'2026-11-24',to:ow.from});
+  expect(measured.count).toMatchObject({current:15,reference:10,delta:5,targetStatus:'met'});
+  expect(measured.current.attribution).toBe('account_only');
+  expect(evaluateObjective({...growth,campaignId:'another'},ow,{followers}).count.current).toBe(15);
+  expect(evaluateObjective(growth,ow,{followers},{},{from:'2026-11-25',to:ow.from}).count.reference).toBeNull();
+  expect(evaluateObjective(growth,ow,{followers:followers.slice(2)}).count.current).toBeNull();
+  expect(followerSampleFromSnapshot('a','instagram',{captured_at:'2026-12-08T01:00:00Z',profile:{followers_count:125}},'America/Sao_Paulo'))
+    .toEqual({account_id:'a',source:'instagram_api',date:'2026-12-07',followers:125});
+  expect(followerSampleFromSnapshot('a','instagram',{profile:{followers_count:125}},'America/Sao_Paulo')).toBeNull();
+});
