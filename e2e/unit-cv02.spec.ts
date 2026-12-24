@@ -378,3 +378,89 @@ test('CV-02 persistência: registros e reconciliações só da versão seleciona
   if(confirmed.status!=='ready')throw Error('resultado inesperado');
   expect(confirmed.assessment.count).toMatchObject({current:1,targetStatus:'met'});
 });
+
+
+import { createCv02Store, type Cv02Transport, type ManualObjectiveDraft } from '../src/lib/campaign/cv02-store';
+const sid=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const ss={userId:sid(1),campaignId:sid(2),profileId:sid(3),accountId:sid(4),platform:'instagram' as const};
+const sv:ObjectiveVersionRow={...pv,id:sid(5),user_id:ss.userId,campaign_id:ss.campaignId,profile_id:ss.profileId,account_id:ss.accountId};
+const sw:ObjectiveWindow={from:'2026-12-01',to:'2026-12-08',asOf:'2026-12-12'};
+function memoryTransport(selectRows:(table:string,params:Record<string,string>)=>unknown[]=()=>[],fail=false){
+  const calls:Array<{method:string;table:string;params?:Record<string,string>;row?:Record<string,unknown>}>=[];
+  const transport:Cv02Transport={
+    async select<T>(table:string,params:Record<string,string>={}):Promise<T[]>{
+      calls.push({method:'GET',table,params});return selectRows(table,params) as T[];
+    },
+    async insert<T>(table:string,row:object):Promise<T[]>{
+      calls.push({method:'INSERT',table,row:row as Record<string,unknown>});
+      if(fail)throw new Error('network');
+      return [{...row,user_id:ss.userId}] as T[];
+    }
+  };
+  return {transport,calls};
+}
+const sd:ManualObjectiveDraft={id:sid(6),objective:'instagram_growth',criterion:'Saldo de seguidores',associationRule:'Conta compartilhada',
+  timezone:'America/Sao_Paulo',effectiveFrom:'2026-12-12',targetCount:0,targetRevenueMinor:null};
+const storeNow=()=>new Date('2026-12-13T01:00:00Z'); // 12/12, 22h em São Paulo
+
+test('CV-02 API: portão ou sessão bloqueada implicam zero chamadas',async()=>{
+  const m=memoryTransport();
+  const disabled=createCv02Store({transport:m.transport,enabled:()=>false,userId:()=>ss.userId});
+  await expect(disabled.load(ss,sw)).rejects.toThrow('não habilitado');
+  await expect(disabled.createVersion(ss,sd)).rejects.toThrow('não habilitado');
+  const wrong=createCv02Store({transport:m.transport,enabled:()=>true,userId:()=>sid(99)});
+  await expect(wrong.load(ss,sw)).rejects.toThrow('Sessão inválida');
+  expect(m.calls).toEqual([]);
+});
+
+test('CV-02 API: leitura paginada por conta, fonte e fuso da versão, sem consultas extra',async()=>{
+  const points=Array.from({length:500},(_,i)=>({...pf(String(i),sw.from,100),user_id:ss.userId,account_id:ss.accountId}));
+  const final={...pf('end',sw.to,110),user_id:ss.userId,account_id:ss.accountId};
+  const m=memoryTransport((table,p)=>table==='cv02_objective_versions'?[sv]:
+    table==='cv02_follower_samples'?(p.offset==='0'?points:[final]):[]);
+  const store=createCv02Store({transport:m.transport,enabled:()=>true,userId:()=>ss.userId});
+  const r=await store.load(ss,sw);
+  if(r.status!=='ready')throw Error('resultado inesperado');
+  expect(r.assessment.count.current).toBe(10);
+  expect(m.calls.map(c=>c.table)).toEqual(['cv02_objective_versions','cv02_follower_samples','cv02_follower_samples']);
+  expect(m.calls[0].params).toMatchObject({user_id:'eq.'+ss.userId,campaign_id:'eq.'+ss.campaignId,
+    profile_id:'eq.'+ss.profileId,account_id:'eq.'+ss.accountId,platform:'eq.instagram'});
+  expect(m.calls[1].params).toMatchObject({source:'eq.manual',timezone:'eq.America/Sao_Paulo',and:'(sample_day.gte.2026-12-01,sample_day.lte.2026-12-08)',limit:'500',offset:'0'});
+  expect(m.calls[2].params?.offset).toBe('500');
+});
+
+test('CV-02 API: meta versionada sem gravar campos do servidor, ponto zero e restrição temporal',async()=>{
+  const m=memoryTransport((table,p)=>table==='cv02_objective_versions'?(p.select==='version'?[{version:2}]:[sv]):[]);
+  const store=createCv02Store({transport:m.transport,enabled:()=>true,userId:()=>ss.userId,now:storeNow});
+  const goal=await store.createVersion(ss,sd);
+  expect(goal.version).toBe(3);
+  const write=m.calls.find(c=>c.method==='INSERT')!;
+  expect(write.row).toMatchObject({source:'manual',target_count:0,version:3});
+  expect(write.row).not.toHaveProperty('user_id');expect(write.row).not.toHaveProperty('created_at');
+  const selected={...ss,versionId:sv.id};
+  await store.recordFollower(selected,{id:sid(7),sampleDay:'2026-12-12',followers:0,evidenceRef:'registro-7'});
+  expect(m.calls.filter(c=>c.method==='INSERT').at(-1)?.row).toMatchObject({followers:0,sample_day:'2026-12-12',source:'manual',account_id:ss.accountId});
+  const before=m.calls.filter(c=>c.method==='INSERT').length;
+  await expect(store.recordFollower(selected,{id:sid(8),sampleDay:'2026-12-13',followers:1,evidenceRef:'registro-8'})).rejects.toThrow('futuro');
+  await expect(store.createVersion(ss,{...sd,effectiveFrom:'2026-12-11'})).rejects.toThrow('anterior');
+  expect(m.calls.filter(c=>c.method==='INSERT')).toHaveLength(before);
+});
+
+test('CV-02 API: evento e reconciliação por versão manual, erro não repete escrita',async()=>{
+  const sale:ObjectiveVersionRow={...sv,objective:'formation_sale',currency:'BRL',target_revenue_minor:100};
+  const m=memoryTransport(()=>[sale]);
+  const selected={...ss,versionId:sale.id};
+  const store=createCv02Store({transport:m.transport,enabled:()=>true,userId:()=>ss.userId,now:storeNow});
+  const ev={id:sid(9),eventKey:'event-9',entityKey:'order-9',eventDay:'2026-12-07',traceRef:'proof-9',state:'paid' as const,confirmed:true,revenueMinor:150};
+  await store.recordEvent(selected,ev);
+  await store.reconcile(selected,{id:sid(10),from:sw.from,to:sw.to,complete:true,receiptRef:'reconcile-9'});
+  expect(m.calls.filter(c=>c.method==='INSERT').map(c=>c.table)).toEqual(['cv02_objective_records','cv02_reconciliations']);
+  expect(m.calls.find(c=>c.table==='cv02_objective_records'&&c.method==='INSERT')?.row).toMatchObject({objective_version_id:sale.id,recorded_day:'2026-12-12',revenue_minor:150});
+  await expect(store.recordEvent(selected,{...ev,state:'refunded',revenueMinor:150})).rejects.toThrow('incompatível');
+  const other=memoryTransport(()=>[{...sale,source:'orders'}]);
+  await expect(createCv02Store({transport:other.transport,enabled:()=>true,userId:()=>ss.userId,now:storeNow}).recordEvent(selected,ev)).rejects.toThrow('não aceita');
+  expect(other.calls.filter(c=>c.method==='INSERT')).toHaveLength(0);
+  const failure=memoryTransport(()=>[sale],true);
+  await expect(createCv02Store({transport:failure.transport,enabled:()=>true,userId:()=>ss.userId,now:storeNow}).recordEvent(selected,ev)).rejects.toThrow('network');
+  expect(failure.calls.filter(c=>c.method==='INSERT')).toHaveLength(1);
+});
