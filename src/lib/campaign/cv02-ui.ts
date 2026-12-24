@@ -40,3 +40,7 @@ export function parseOptionalMoney(value:string):number|null{
   return n;
 }
 export function evidenceFlag(raw:unknown):boolean{return raw==='true';}
+// GitHub Pages de teste, já validado; configuração explícita sempre prevalece.
+export function deploymentEvidenceFlag(raw:unknown,appEnv:unknown):boolean{
+  return evidenceFlag(raw===undefined&&appEnv==='teste'?'true':raw);
+}

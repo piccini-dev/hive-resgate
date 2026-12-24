@@ -466,11 +466,15 @@ test('CV-02 API: evento e reconciliação por versão manual, erro não repete e
 });
 
 
-import { canObjectivePanel, cycleObjectiveWindow, evidenceFlag, objectiveOptions, parseOptionalCount,parseOptionalMoney } from '../src/lib/campaign/cv02-ui';
+import { canObjectivePanel, cycleObjectiveWindow, evidenceFlag, deploymentEvidenceFlag, objectiveOptions, parseOptionalCount,parseOptionalMoney } from '../src/lib/campaign/cv02-ui';
 
 test('CV-02 interface: portão desligado por padrão, elegibilidade e objetivos por canal',()=>{
   expect([undefined,false,true,'false','1','TRUE'].map(evidenceFlag)).toEqual([false,false,false,false,false,false]);
   expect(evidenceFlag('true')).toBe(true);
+  expect(deploymentEvidenceFlag(undefined,'teste')).toBe(true);
+  expect(deploymentEvidenceFlag('false','teste')).toBe(false);
+  expect(deploymentEvidenceFlag(undefined,undefined)).toBe(false);
+  expect(deploymentEvidenceFlag(undefined,'producao')).toBe(false);
   expect(canObjectivePanel({...rc,status:'draft'})).toBe(true);
   expect(canObjectivePanel({...rc,status:'ended',metadata:{cv:1,cv_close:{mode:'simple'}}})).toBe(false);
   expect(canObjectivePanel({...rc,status:'ended',metadata:{cv:1,cv_close:{mode:'review'}}})).toBe(true);

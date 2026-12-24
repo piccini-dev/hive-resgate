@@ -4,14 +4,14 @@ import { Button } from '@/components/ui/button';
 import { db, getCurrentUserId } from '@/lib/db';
 import { createCv02Store } from '@/lib/campaign/cv02-store';
 import { previousEquivalent, type ObjectiveKind, type ObjectiveRecord } from '@/lib/campaign/cv02-objectives';
-import { canObjectivePanel, cycleObjectiveWindow, evidenceFlag, objectiveOptions, OBJECTIVE_LABELS, OBJECTIVE_INDICATORS,
+import { canObjectivePanel, cycleObjectiveWindow, deploymentEvidenceFlag, objectiveOptions, OBJECTIVE_LABELS, OBJECTIVE_INDICATORS,
   parseOptionalCount,parseOptionalMoney } from '@/lib/campaign/cv02-ui';
 import { scheduleTimeZone } from '@/lib/schedule';
 import type { ObjectiveVersionRow, VersionSelection } from '@/lib/campaign/cv02-persistence';
 import type { Campaign,CampaignCycle,SocialAccount } from '@/types';
 
-// Ativar apenas depois de validação RLS/Data API e autorização de implantação.
-export const cv02EvidenceEnabled=evidenceFlag(import.meta.env.VITE_CV02_EVIDENCE_ENABLED);
+// CV-02 aprovado para o site de teste GitHub Pages; flag explícita permite desligar.
+export const cv02EvidenceEnabled=deploymentEvidenceFlag(import.meta.env.VITE_CV02_EVIDENCE_ENABLED,import.meta.env.VITE_APP_ENV);
 const store=createCv02Store({transport:db,enabled:()=>cv02EvidenceEnabled,userId:getCurrentUserId});
 const inputClass='block w-full rounded-md border border-input bg-background p-2 text-sm';
 const dateLabel=(d:string)=>d.split('-').reverse().join('/');
