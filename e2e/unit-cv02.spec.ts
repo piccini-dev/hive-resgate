@@ -286,3 +286,39 @@ test('CV-02 referência: contraste só com pelo menos três observações por la
   expect(r.groups[0].contrasts.find(c=>c.variant==='storytelling')).toMatchObject({sample:3,peerSample:3,delta:15,interpretation:'observational'});
   expect(compareObservations(now.slice(0,5),cs).groups[0].contrasts).toEqual([]);
 });
+
+
+import { canReviewPerformance, cycleReadingWindow, reviewAdvice } from '../src/lib/campaign/cv02-review';
+
+test('CV-02 revisão: campanha nova com perfil, legado e encerramento simples não entram',()=>{
+  expect(canReviewPerformance({...rc,status:'active'})).toBe(true);
+  expect(canReviewPerformance({...rc,status:'paused'})).toBe(true);
+  expect(canReviewPerformance({...rc,status:'draft'})).toBe(false);
+  expect(canReviewPerformance({...rc,status:'ended'})).toBe(false);
+  expect(canReviewPerformance({...rc,status:'ended',metadata:{cv:1,cv_close:{mode:'simple'}}})).toBe(false);
+  expect(canReviewPerformance({...rc,status:'ended',metadata:{cv:1,cv_close:{mode:'review'}}})).toBe(true);
+  expect(canReviewPerformance({...rc,status:'active',metadata:{}})).toBe(false);
+  expect(canReviewPerformance({...rc,status:'active',profile_needs_review:true})).toBe(false);
+});
+
+test('CV-02 revisão: fim inclusivo no fuso da operação, inclusive virada do mês',()=>{
+  const converter=(value:string)=>new Date(value+'-03:00').toISOString();
+  const w=cycleReadingWindow('2026-12-27','2026-12-31','2027-01-05T00:00:00Z',converter);
+  expect(w).toEqual({from:'2026-12-27T03:00:00.000Z',to:'2027-01-01T03:00:00.000Z',asOf:'2027-01-05T00:00:00Z'});
+  expect(()=>cycleReadingWindow('2026-02-30','2026-03-01',rw.asOf,converter)).toThrow();
+  expect(()=>cycleReadingWindow('2026-12-05','2026-12-04',rw.asOf,converter)).toThrow();
+});
+
+test('CV-02 revisão: sem publicação, sem coleta, publicação recente e lacunas geram próximos passos distintos',()=>{
+  const read=(posts:ReadingPost[],captures:CoverageCapture[]=[])=>{
+    const r=readCampaignEvidence(rc,ra,posts,[],captures,rw);
+    if(r.status!=='ready')throw Error('resultado inesperado');
+    return reviewAdvice(r);
+  };
+  expect(read([])).toEqual(['no_publication']);
+  expect(read([rp('a1')])).toEqual(['check_collection','define_objective']);
+  expect(read([rp('new',{published_at:'2026-12-22T00:00:00Z'})])).toEqual(['wait_maturity','define_objective']);
+  expect(read([rp('wrong',{profile_id:'other'})])).toEqual(['verify_attribution']);
+  expect(read([rp('a1'),rp('a2')],[rm('a1'),rm('a2',{source:'manual'})])).toEqual(['check_collection','define_objective']);
+  expect(read([rp('a1')],[rm('a1')])).toEqual(['define_objective']);
+});
