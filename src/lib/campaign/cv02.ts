@@ -67,3 +67,44 @@ export function coverageFor(posts: readonly CoveragePost[], captures: readonly C
       summarize(published.filter(p => p.account_id === id), scheduled.filter(p => p.account_id === id).length)])),
   };
 }
+
+const finite = (n: number | null | undefined): number | null =>
+  typeof n === 'number' && Number.isFinite(n) ? n : null;
+export function compareIndicator(reference: number | null, current: number | null, target: number | null,
+  direction: 'higher' | 'lower' = 'higher') {
+  const r = finite(reference), c = finite(current), t = finite(target);
+  const delta = r != null && c != null ? c - r : null;
+  return {
+    reference: r, current: c, target: t, delta,
+    relativePct: delta != null && r != null && r > 0 ? delta / r * 100 : null,
+    targetStatus: c == null || t == null ? 'unknown' as const :
+      (direction === 'higher' ? c >= t : c <= t) ? 'met' as const : 'not_met' as const,
+  };
+}
+
+export interface FollowerSample {
+  account_id: string; source: string; date: string; followers: number | null;
+}
+export interface FollowerScope {
+  accountId: string; source: string; from: string; to: string;
+}
+export function followerBalance(samples: readonly FollowerSample[], scope: FollowerScope) {
+  // A data de referência já deve vir do calendário/fuso da conta. Não interpolar
+  // períodos nem atribuir a evolução compartilhada da conta a uma campanha.
+  const dateKey = /^\d{4}-\d{2}-\d{2}$/;
+  const validDay = (day: string) => dateKey.test(day) && Number.isFinite(Date.parse(day))
+    && new Date(day).toISOString().slice(0, 10) === day;
+  if (!validDay(scope.from) || !validDay(scope.to) || scope.from >= scope.to || !scope.source.trim())
+    throw new Error('Referência de seguidores inválida.');
+  const at = (date: string): number | null => {
+    const values = new Set(samples.filter(s => s.account_id === scope.accountId && s.source === scope.source
+      && s.date === date && valid(s.followers) && Number.isInteger(s.followers)).map(s => s.followers!));
+    return values.size === 1 ? [...values][0] : null;
+  };
+  const initial = at(scope.from), final = at(scope.to);
+  return {
+    accountId: scope.accountId, source: scope.source, from: scope.from, to: scope.to, initial, final,
+    balance: initial == null || final == null ? null : final - initial,
+    attribution: 'account_only' as const,
+  };
+}
