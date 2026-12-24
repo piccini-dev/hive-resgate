@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { CampaignObjectiveEvidence, cv02EvidenceEnabled } from './CampaignObjectiveEvidence';
 import { loadCampaignEvidence } from '@/lib/campaign/cv02-api';
 import { cycleReadingWindow, reviewAdvice, REVIEW_ADVICE, type ReadyReading } from '@/lib/campaign/cv02-review';
 import { followerSampleFromSnapshot } from '@/lib/campaign/cv02-objectives';
@@ -102,9 +103,10 @@ export function CampaignPerformance({campaign,cycles,accounts,today}:Props){
       </div>}
       <div className="space-y-2">
         <h3 className="font-semibold text-sm">Próximos passos</h3>
-        <ul className="list-disc pl-5 text-sm space-y-1">{reviewAdvice(reading).map(code=><li key={code}>{REVIEW_ADVICE[code]}</li>)}</ul>
+        <ul className="list-disc pl-5 text-sm space-y-1">{reviewAdvice(reading).filter(code=>!cv02EvidenceEnabled||code!=='define_objective').map(code=><li key={code}>{REVIEW_ADVICE[code]}</li>)}</ul>
         <p className="text-sm text-muted-foreground">A avaliação não altera a pauta, a agenda nem incorpora aprendizados automaticamente.</p>
       </div>
     </div>}
+    <CampaignObjectiveEvidence campaign={campaign} accounts={accounts} today={today} cycle={selected}/>
   </section>;
 }
