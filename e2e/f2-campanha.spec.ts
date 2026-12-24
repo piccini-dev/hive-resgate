@@ -56,8 +56,10 @@ test.describe('F2 · criação de campanha', () => {
     expect(c.strategy.matrix.map((b) => [b.weeks, b.focus])).toEqual([
       ['1', WEEKLY_FOCUS['2'][0]], ['2', 'Foco em seguidores: converter quem chegou em quem acompanha.'],
     ]);
-    expect(c.account_ids).toHaveLength(2);
-    expect(Object.keys(c.cadence)).toHaveLength(2);
+    // CV-01 · as contas da outra plataforma não entram no planejamento.
+    const [ig] = await sql<{id:string}>(`select id from social_accounts where user_id='${uid}' and platform='instagram'`);
+    expect(c.account_ids).toEqual([ig.id]);
+    expect(Object.keys(c.cadence)).toEqual([ig.id]);
     expect(c.moment.label).toBe('Expansão de presença');
     const cycles = await sql<{ idx: number; start_date: string; end_date: string; status: string }>(
       `select idx, start_date::text, end_date::text, status from campaign_cycles where campaign_id='${c.id}' order by idx`);
@@ -74,6 +76,31 @@ test.describe('F2 · criação de campanha', () => {
     await expect(page.getByText('Objetivos atualizados.')).toBeVisible();
     const [after] = await sql<{ focus: string }>(`select strategy->'matrix'->0->>'focus' as focus from campaigns where id='${c.id}'`);
     expect(after.focus).toBe('Foco em alcance no Instagram.');
+  });
+
+  test('CV-01 · duas abas criam um único sucessor e revisão permanece no histórico', async ({page}) => {
+    await mockCampaignAI(page);
+    await seedAccounts();
+    await goToProposal(page);
+    await page.getByTestId('weeks-1').click();
+    await page.getByRole('button',{name:'Ativar campanha →'}).click();
+    await page.getByRole('link',{name:'Editar, pausar ou encerrar esta campanha'}).click();
+    await expect(page.getByTestId('cycle-row')).toHaveCount(1);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    const tabs = [page,other];
+    for (const tab of tabs) await tab.getByRole('spinbutton',{name:'Próximo ciclo (dias)'}).fill('10');
+    await Promise.all(tabs.map(tab => tab.getByRole('button',{name:'Planejar próximo ciclo'}).click()));
+    for (const tab of tabs) await expect(tab.getByTestId('cycle-row')).toHaveCount(2);
+    await other.close();
+    const rows = await sql<{idx:number; days:number}>(`select idx,end_date-start_date+1 days from campaign_cycles where user_id='${e2eUser().id}' order by idx`);
+    expect(rows).toEqual([{idx:1,days:7},{idx:2,days:10}]);
+    await page.getByRole('button', {name:'Encerrar',exact:true}).click();
+    await page.getByRole('button', {name:'Encerrar com aprendizado'}).click();
+    await page.getByRole('button', {name:'Confirmar encerramento com leitura'}).click();
+    await expect(page.getByText('Revisão de encerramento', {exact:true})).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('campaign-status')).toHaveText('Encerrada');
   });
 
   test('pedir outra proposta reenvia o pedido da pessoa; duração personalizada', async ({ page }) => {
@@ -115,6 +142,7 @@ test.describe('F2 · criação de campanha', () => {
     await mockCampaignAI(page);
     const acc = await seedAccounts();
     await page.goto('/campanhas/nova');
+    await expect(page.getByTestId('network-both')).toHaveCount(0);
     await expect(page.getByTestId('network-auto')).toHaveAttribute('aria-pressed', 'true');
     // Rede sem conta conectada avisa já aqui e não deixa seguir.
     await sql(`update social_accounts set status='disconnected' where id='${acc.linkedin}'`);
@@ -170,8 +198,13 @@ test.describe('F2 · criação de campanha', () => {
     await expect(page.getByTestId('campaign-status')).toHaveText('Pausada');
     await page.getByRole('button', { name: 'Retomar' }).click();
     await expect(page.getByTestId('campaign-status')).toHaveText('Ativa');
-    page.once('dialog', (d) => d.accept());
-    await page.getByRole('button', { name: 'Encerrar' }).click();
+    await page.getByRole('button', { name: 'Encerrar', exact: true }).click();
+    await page.getByRole('button', { name: 'Encerrar com aprendizado' }).click();
+    await expect(page.getByText('Nenhuma conclusão será aplicada automaticamente a outras campanhas.')).toBeVisible();
+    await page.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(page.getByTestId('campaign-status')).toHaveText('Ativa');
+    await page.getByRole('button', { name: 'Encerrar', exact: true }).click();
+    await page.getByRole('button', { name: 'Apenas encerrar' }).click();
     await expect(page.getByTestId('campaign-status')).toHaveText('Encerrada');
 
     const [row] = await sql<{ name: string; status: string }>(`select name, status from campaigns where id='${id}'`);

@@ -122,9 +122,12 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   }
   if (!bases.length) throw new Error('Valide ao menos uma base para propor os posts.');
   const exhausted = stock ? stock.mothers.filter(c => !stock.material.get(c.id)?.length).length : 0;
-  const history=await loadHistoricalPosts(userId,ctx.brand.id,{includeDeliveries:true});
+  const allHistory=await loadHistoricalPosts(userId,ctx.brand.id,{includeDeliveries:true});
+  // Históricos encerrados sem incorporação continuam disponíveis para evitar repetição.
+  const excluded=new Set((await historyPages<{id:string}>(`/campaigns?user_id=eq.${userId}&status=eq.ended&select=id&order=id.asc`)).map(c=>c.id));
+  const history=allHistory.filter(p=>!p.campaign_id || !excluded.has(p.campaign_id));
   const baseIds=new Set(bases.map(c=>c.id));
-  const said=history.filter(p=>p.content_id&&baseIds.has(p.content_id)&&p.text.trim());
+  const said=allHistory.filter(p=>p.content_id&&baseIds.has(p.content_id)&&p.text.trim());
   const planIds=[...new Set(history.map(p=>p.plan_id).filter((id):id is string=>!!id))];
   const usedPlans:Row[]=[];
   for(let i=0;i<planIds.length;i+=75)usedPlans.push(...await pages(`/content_piece_plans?user_id=eq.${userId}&id=in.(${planIds.slice(i,i+75).join(',')})&select=id,approach,editorial_slug,architecture&order=id.asc`));
