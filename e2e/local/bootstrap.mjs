@@ -207,6 +207,8 @@ async function main() {
       await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261217000100_editorial_intelligence_access.sql'),'utf8'));
     }
     for (const folder of ['migrations','rollback','migrations']) await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261223000001_cv01.sql'),'utf8'));
+    // CV-02: aplica/rollback/reaplica exclusivamente no banco descartável.
+    for (const folder of ['migrations','rollback','migrations']) await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261224000002_cv02_evidence.sql'),'utf8'));
     await db.query(await readFile(path.join(ROOT,'e2e/local/opportunities.sql'),'utf8'));
     await db.query("NOTIFY pgrst,'reload schema'");
     for(const id of ['media','design','packages']){
@@ -236,7 +238,7 @@ async function main() {
     if(!ready){runtimeDiagnostics();throw Error('Funções locais não ficaram prontas.');}
     const batches=validationBatches(process.argv.slice(2));
     const guard=pathToFileURL(path.join(ROOT,'e2e/local/deny-hosted.mjs')).href;
-    const env={...process.env,NODE_OPTIONS:`${process.env.NODE_OPTIONS??''} --import ${guard}`,HIVE_E2E_LOCAL:'1',HIVE_E2E_BACKEND_URL:backend,HIVE_E2E_MANAGEMENT_URL:'http://127.0.0.1:54330',VITE_SUPABASE_URL:backend,VITE_SUPABASE_PUBLISHABLE_KEY:anon,SUPABASE_ACCESS_TOKEN:adminKey,E2E_EMAIL:email,E2E_PASSWORD:password,E2E_USER_ID:userId};
+    const env={...process.env,NODE_OPTIONS:`${process.env.NODE_OPTIONS??''} --import ${guard}`,HIVE_E2E_LOCAL:'1',HIVE_E2E_BACKEND_URL:backend,HIVE_E2E_MANAGEMENT_URL:'http://127.0.0.1:54330',VITE_CV02_EVIDENCE_ENABLED:'true',VITE_SUPABASE_URL:backend,VITE_SUPABASE_PUBLISHABLE_KEY:anon,SUPABASE_ACCESS_TOKEN:adminKey,E2E_EMAIL:email,E2E_PASSWORD:password,E2E_USER_ID:userId};
     let complete=false;
     for(const [i,args] of batches.entries()){
       console.log(`HIVE_LOCAL_STAGE ${i+1}/${batches.length}: ${args.length?args.join(' '):'SUÍTE COMPLETA SEM FILTROS'}`);

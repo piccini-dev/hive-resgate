@@ -35,6 +35,7 @@ export const E2E_OWNED_TABLES = [
   'user_posts',
   'knowledge_discoveries', 'knowledge_analysis_runs',   // estoque vivo: antes de contents e dos documentos
   'content_base_uses', 'ideas', 'content_base_versions', 'contents',
+  'cv02_reconciliations', 'cv02_objective_records', 'cv02_objective_versions', 'cv02_follower_samples', // CV-02, antes dos pais
   'campaign_cycles',
   'campaigns',
   'social_accounts',
