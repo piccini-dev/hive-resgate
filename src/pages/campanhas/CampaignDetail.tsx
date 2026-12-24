@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { CycleReview } from '@/components/campaign/CycleReview';
+import { CampaignPerformance } from '@/components/campaign/CampaignPerformance';
+import { canReviewPerformance } from '@/lib/campaign/cv02-review';
 import { MixBars } from '@/components/campaign/MixBars';
 import { StrategyMatrix } from '@/components/campaign/StrategyMatrix';
 import { WeeklyLine } from '@/components/campaign/WeeklyLine';
@@ -173,6 +175,7 @@ export function CampaignDetail() {
       </div>
 
       <CycleReview key={campaign.id} campaign={campaign} today={today} last={cycles[cycles.length - 1]} reload={load}/>
+      {canReviewPerformance(campaign) && <CampaignPerformance key={campaign.id+':'+campaign.updated_at} campaign={campaign} cycles={cycles} accounts={campaignAccounts} today={today}/>} 
       {STAGES.map((stage) => {
         const list = inStage(stage.key);
         if (!list.length) return null;
