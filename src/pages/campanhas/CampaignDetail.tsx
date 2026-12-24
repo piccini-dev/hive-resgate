@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { CycleReview } from '@/components/campaign/CycleReview';
 import { CampaignPerformance } from '@/components/campaign/CampaignPerformance';
+import { CampaignObjectiveEvidence } from '@/components/campaign/CampaignObjectiveEvidence';
 import { canReviewPerformance } from '@/lib/campaign/cv02-review';
 import { MixBars } from '@/components/campaign/MixBars';
 import { StrategyMatrix } from '@/components/campaign/StrategyMatrix';
@@ -175,7 +176,8 @@ export function CampaignDetail() {
       </div>
 
       <CycleReview key={campaign.id} campaign={campaign} today={today} last={cycles[cycles.length - 1]} reload={load}/>
-      {canReviewPerformance(campaign) && <CampaignPerformance key={campaign.id+':'+campaign.updated_at} campaign={campaign} cycles={cycles} accounts={campaignAccounts} today={today}/>} 
+      {canReviewPerformance(campaign) && <CampaignPerformance key={campaign.id+':'+campaign.updated_at} campaign={campaign} cycles={cycles} accounts={campaignAccounts} today={today}/>}
+      {(!canReviewPerformance(campaign)||!cycles.some(c=>c.campaign_id===campaign.id&&c.start_date<=today))&&<CampaignObjectiveEvidence key={campaign.id+':objective:'+campaign.updated_at} campaign={campaign} accounts={campaignAccounts} today={today}/>}  
       {STAGES.map((stage) => {
         const list = inStage(stage.key);
         if (!list.length) return null;
