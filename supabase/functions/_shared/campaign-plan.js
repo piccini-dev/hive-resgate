@@ -1772,7 +1772,7 @@ function levelsForCycle(campaign, cycleIdx) {
   if (!matrix.length) return {};
   const blocks = blocksForWeeks(campaign.duration_weeks ?? matrix.length);
   const i = blocks.findIndex(([a, b]) => cycleIdx >= a && cycleIdx <= b);
-  return matrix[Math.max(0, Math.min(matrix.length - 1, i))]?.levels ?? {};
+  return matrix[i < 0 && campaign.metadata?.cv === 1 ? matrix.length - 1 : Math.max(0, Math.min(matrix.length - 1, i))]?.levels ?? {};
 }
 function apportion(weights, total) {
   const keys = Object.keys(weights);
@@ -1811,8 +1811,10 @@ function publishingDays(platform, perWeek) {
   return pool.slice(0, perWeek).sort((a, b) => order.indexOf(a) - order.indexOf(b));
 }
 function buildCyclePlan(campaign, cycle, accounts) {
+  const start = parseISO(cycle.start_date);
+  const days = campaign.metadata?.cv === 1 ? differenceInCalendarDays(parseISO(cycle.end_date), start) + 1 : 7;
   const campaignAccounts = accounts.filter((a) => campaign.account_ids.includes(a.id));
-  const channels = campaignAccounts.map((a) => ({ account_id: a.id, platform: a.platform, label: a.label, contents: Math.max(0, Number(campaign.cadence?.[a.id] ?? 0)) })).filter((c) => c.contents > 0);
+  const channels = campaignAccounts.map((a) => ({ account_id: a.id, platform: a.platform, label: a.label, contents: Math.max(0, Math.ceil(Number(campaign.cadence?.[a.id] ?? 0) * days / 7)) })).filter((c) => c.contents > 0);
   const pieces = channels.reduce((a, c) => a + c.contents, 0);
   const contents = contentsFor(pieces, Math.max(0, ...channels.map((c) => c.contents)));
   const mix = campaign.strategy?.mix;
@@ -1823,12 +1825,15 @@ function buildCyclePlan(campaign, cycle, accounts) {
   ]));
   const byFn = apportion(weights, contents);
   const needs = STRATEGIC_FUNCTIONS.filter((f) => byFn[f] > 0).map((f) => ({ function: f, count: byFn[f] })).sort((a, b) => b.count - a.count || STRATEGIC_FUNCTIONS.indexOf(a.function) - STRATEGIC_FUNCTIONS.indexOf(b.function));
-  const start = parseISO(cycle.start_date);
-  const calendar = Array.from({ length: 7 }, (_, i) => ({ date: toISODate(addDays(start, i)), slots: [] }));
+  const calendar = Array.from({ length: days }, (_, i) => ({ date: toISODate(addDays(start, i)), slots: [] }));
   for (const ch of channels) {
-    for (const dow of publishingDays(ch.platform, ch.contents)) {
-      const day = calendar.find((d) => parseISO(d.date).getDay() === dow);
-      day?.slots.push({ account_id: ch.account_id, platform: ch.platform });
+    const weekly = Number(campaign.cadence?.[ch.account_id] ?? 0);
+    for (let offset = 0; offset < days; offset += 7) {
+      const week = calendar.slice(offset, offset + 7);
+      const count = Math.min(weekly, ch.contents - offset / 7 * weekly);
+      const preferred = publishingDays(ch.platform, count);
+      const ranked = [...week].sort((a, b) => Number(preferred.includes(parseISO(b.date).getDay())) - Number(preferred.includes(parseISO(a.date).getDay())));
+      for (let i = 0; i < count; i++) ranked[i % ranked.length].slots.push({ account_id: ch.account_id, platform: ch.platform });
     }
   }
   const top = needs.slice(0, 2).map((n) => FUNCTION_SHORT[n.function].toLowerCase());

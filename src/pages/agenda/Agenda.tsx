@@ -1,3 +1,4 @@
+import { executionCycle } from '@/lib/campaign/living';
 // Agenda de conteúdo (Tela 13) — calendário estilo Google Agenda, orquestrado por
 // CAMPANHA: timeline das campanhas no topo (clicar = lente), barras da campanha no
 // calendário, fila "Conteúdos para agendar" priorizada com janela sugerida pela Hive,
@@ -209,7 +210,7 @@ export function Agenda() {
   const learnedTimes = useMemo(() => bestTimes(posts, metricsByPost(metrics)), [posts, metrics]);
   // Campanhas que aparecem no calendário (barras): em andamento/planejadas, respeitando a lente.
   const barCampaigns = useMemo(
-    () => campaigns.filter((c) => c.start_date && c.end_date && c.status !== 'ended' && c.status !== 'draft' && (!lens || c.id === lens)),
+    () => campaigns.filter((c) => c.start_date && (c.end_date || c.metadata?.cv === 1) && c.status !== 'ended' && c.status !== 'draft' && (!lens || c.id === lens)),
     [campaigns, lens],
   );
 
@@ -663,7 +664,7 @@ export function Agenda() {
   // Campanhas ativas num dia (barras do calendário).
   const campaignsOn = (day: Date) => {
     const k = dayKey(day);
-    return barCampaigns.filter((c) => c.start_date! <= k && k <= c.end_date!);
+    return barCampaigns.filter((c) => c.start_date! <= k && (!c.end_date || k <= c.end_date));
   };
 
   // Rótulo e navegação dependem da visão (mês / semana / dia).
@@ -1049,8 +1050,11 @@ export function Agenda() {
         const quote = selected.carousel_text?.quote as string | undefined;
         const camp = selected.campaign_id ? campaignById.get(selected.campaign_id) : undefined;
         const cyc = selected.cycle_id ? cycleById.get(selected.cycle_id) : undefined;
+        const dayOfExecution = selected.status === 'published' && selected.published_at
+          ? isoToLocalInput(selected.published_at).slice(0,10) : when ? dayKey(when) : null;
+        const executor = camp && dayOfExecution ? executionCycle(cycles, camp.id, dayOfExecution) : undefined;
         const info = queueInfo.get(selected.id);
-        const tips = suggestionsFor(selected, cyc, learnedTimes[selected.platform]);
+        const tips = suggestionsFor(selected, camp?.metadata?.cv === 1 && when ? executor : cyc, learnedTimes[selected.platform]);
         const imgs = Object.values(selected.rendered_slides ?? {}).filter(Boolean);
         const shown = imgs.length ? imgs : Object.values(selected.generated_images ?? {}).filter(Boolean);
         const isPublished = isPublishedHistory(selected);
@@ -1070,6 +1074,9 @@ export function Agenda() {
                   ) : <p className="text-xs text-muted-foreground">Sem campanha{ed ? ` · ${ed.name}` : ''}</p>}
                   <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <span className="inline-flex items-center gap-1"><PlatformIcon platform={selected.platform} className="h-3.5 w-3.5" />{PLATFORM_LABELS[selected.platform]}</span>
+                    {camp?.metadata?.cv === 1 && when && executor?.id !== cyc?.id && (
+                      <span>{executor ? `Execução no ciclo ${executor.idx}` : 'Fora do período planejado'} · origem preservada</span>
+                    )}
                     <span data-testid="panel-account">{accountLabel(selected)}</span>
                     {selected.codigo && <Badge variant="outline" className="font-mono text-[10px]">{selected.codigo}</Badge>}
                     {selected.virality_score != null && <span>🚀 {selected.virality_score}/100</span>}
@@ -1106,6 +1113,9 @@ export function Agenda() {
                     <Label className="text-xs text-muted-foreground">{when ? 'Mover (data e hora)' : 'Agendar (data e hora)'}</Label>
                     <Input type="datetime-local" className="h-8 text-xs" min={nowLocalInput()}
                       value={isoToLocalInput(selected.scheduled_date)} onChange={(e) => void rescheduleSelected(e.target.value)} />
+                    {camp?.metadata?.cv === 1 && <p className="text-xs text-muted-foreground">
+                      Para mudar o ciclo de execução desta conta, escolha uma data do ciclo desejado.
+                    </p>}
                   </div>
                 )}
 

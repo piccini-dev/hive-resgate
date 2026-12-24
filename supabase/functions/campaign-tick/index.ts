@@ -1,6 +1,6 @@
 // Edge function: campaign-tick — cron diário da estrutura de Campanhas
 // (substitui o editorial-line-tick no cutover). Para cada campanha ativa:
-//   1. campanha que passou do fim → 'ended';
+//   1. a data sugere revisão, só o produtor encerra;
 //   2. ciclo passado e pronto → 'done';
 //   3. PRÉ-GERA a pauta do próximo ciclo quando ele começa em até 4 dias: planeja
 //      (mesmo planejador determinístico do app — bundle gerado), chama o
@@ -41,7 +41,6 @@ async function tickUser(userId: string, today: string) {
 
   for (const camp of live) {
     try {
-      if (camp.end_date && camp.end_date < today) { await patch('campaigns', camp.id, { status: 'ended' }); out.ended++; continue; }
       const cycles = await fetchRest<Cycle[]>(`/campaign_cycles?campaign_id=eq.${camp.id}&select=*&order=idx.asc`);
       for (const c of cycles.filter((c) => c.end_date < today && c.status === 'ready')) { await patch('campaign_cycles', c.id, { status: 'done' }); out.done++; }
 

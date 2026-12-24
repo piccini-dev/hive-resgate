@@ -1,13 +1,16 @@
+import { isoToLocalInput } from '@/lib/schedule';
+import { executionCycle } from '@/lib/campaign/living';
 // Detalhe da campanha: primeiro o trabalho (posts para aprovar, aprovados, programados e
 // publicados, e por onde continuar). Estratégia, jornada, perfil e contas ficam recolhidos
 // em "Estratégia e configurações" (pedido do Marcos na call de 06/12).
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, ArrowRight, Flag, ImageIcon, Instagram, Linkedin, Loader2, Pause, Pencil, Play, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ImageIcon, Instagram, Linkedin, Loader2, Pause, Pencil, Play, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { CycleReview } from '@/components/campaign/CycleReview';
 import { MixBars } from '@/components/campaign/MixBars';
 import { StrategyMatrix } from '@/components/campaign/StrategyMatrix';
 import { WeeklyLine } from '@/components/campaign/WeeklyLine';
@@ -22,7 +25,7 @@ import { FORMAT_LABELS } from '@/lib/sequence/service';
 import { CAMPAIGN_TYPE_LABELS, type Campaign, type CampaignCycle, type PostUnit, type SocialAccount, type UserPost } from '@/types';
 import { todayISO } from '@/lib/schedule';
 
-type Post = Pick<UserPost, 'id' | 'title' | 'platform' | 'format' | 'status' | 'cycle_id' | 'caption' | 'carousel_text' | 'rendered_slides' | 'metadata'>;
+type Post = Pick<UserPost, 'id' | 'title' | 'platform' | 'format' | 'status' | 'cycle_id' | 'scheduled_date' | 'published_at' | 'published_date' | 'caption' | 'carousel_text' | 'rendered_slides' | 'metadata'>;
 type Stage = 'review' | 'approved' | 'scheduled' | 'published';
 const STAGES: Array<{ key: Stage; title: string; count: (n: number) => string }> = [
   { key: 'review', title: 'Para aprovar', count: (n) => `${n} para aprovar` },
@@ -42,6 +45,7 @@ export function CampaignDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [campaign, setCampaign] = useState<Campaign | null | undefined>(undefined);
+  const [deliveries, setDeliveries] = useState<Post[]>([]);
   const [cycles, setCycles] = useState<CampaignCycle[]>([]);
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -58,10 +62,11 @@ export function CampaignDetail() {
     const [c, cy, acc] = await Promise.all([campaignApi.get(id), cycleApi.listByCampaign(id), accountApi.list()]);
     setCampaign(c); setCycles(cy); setAccounts(acc);
     if (!cy.length) return;
-    // shortcut: uma consulta só com os ciclos da campanha; paginar se uma campanha passar de centenas de posts.
-    const list = (await db.select<Post>('user_posts', { cycle_id: `in.(${cy.map((x) => x.id).join(',')})`, status: 'neq.archived',
-      select: 'id,title,platform,format,status,cycle_id,caption,carousel_text,rendered_slides,metadata', order: 'created_at.desc' }))
-      .filter((p) => !p.metadata?.delivery_of);
+    // A campanha pode ter mais ciclos do que cabem na URL.
+    const rows = await db.select<Post>('user_posts', { campaign_id: `eq.${id}`, status: 'neq.archived',
+      select: 'id,title,platform,format,status,cycle_id,scheduled_date,published_at,published_date,caption,carousel_text,rendered_slides,metadata', order: 'created_at.desc' });
+    setDeliveries(rows.filter(p => p.status === 'published' || p.status === 'scheduled'));
+    const list = rows.filter((p) => !p.metadata?.delivery_of);
     setPosts(list);
     // Carrossel e stories guardam a capa na primeira página.
     const pages = list.length ? await db.select<Pick<PostUnit, 'post_id' | 'rendered_url'>>('post_units',
@@ -84,6 +89,14 @@ export function CampaignDetail() {
   const wk = campaignWeek(campaign.start_date, campaign.duration_weeks);
   const today = todayISO();
   const campaignAccounts = accounts.filter((a) => campaign.account_ids.includes(a.id));
+  const execution = new Map<string, number>();
+  if (campaign.metadata?.cv === 1) for (const p of deliveries) {
+    const date = p.status === 'published' ? p.published_at ?? p.published_date : p.scheduled_date;
+    if (!date) continue;
+    const day = date.length === 10 ? date : isoToLocalInput(date).slice(0,10);
+    const key = executionCycle(cycles, campaign.id, day)?.id ?? 'outside';
+    execution.set(key, (execution.get(key) ?? 0) + 1);
+  }
   const inStage = (stage: Stage, cycleId?: string) => posts.filter((p) => stageOf(p) === stage && (!cycleId || p.cycle_id === cycleId));
   // Continuar de onde parou: a semana com post para aprovar; depois a com aprovado sem data; depois a atual.
   const resume = cycles.find((cy) => inStage('review', cy.id).length) ?? cycles.find((cy) => inStage('approved', cy.id).length)
@@ -159,6 +172,7 @@ export function CampaignDetail() {
         )}
       </div>
 
+      <CycleReview key={campaign.id} campaign={campaign} today={today} last={cycles[cycles.length - 1]} reload={load}/>
       {STAGES.map((stage) => {
         const list = inStage(stage.key);
         if (!list.length) return null;
@@ -192,7 +206,8 @@ export function CampaignDetail() {
       })}
 
       <section className="space-y-3 rounded-2xl border bg-card p-5">
-        <h2 className="font-display text-lg font-semibold">Semanas</h2>
+        <h2 className="font-display text-lg font-semibold">{campaign.metadata?.cv === 1 ? 'Ciclos' : 'Semanas'}</h2>
+        {!!execution.get('outside') && <p>Entregas fora dos ciclos planejados · {execution.get('outside')}</p>}
         <ul className="divide-y" data-testid="cycles-list">
           {cycles.map((cy) => {
             const current = cy.start_date <= today && today <= cy.end_date;
@@ -201,10 +216,11 @@ export function CampaignDetail() {
               <li key={cy.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5" data-testid="cycle-row">
                 <div>
                   <p className="text-sm font-medium">
-                    Semana {String(cy.idx).padStart(2, '0')} · {formatRange(cy.start_date, cy.end_date)}
+                    {campaign.metadata?.cv === 1 ? 'Ciclo' : 'Semana'} {String(cy.idx).padStart(2, '0')} · {formatRange(cy.start_date, cy.end_date)}
                     {current && <span className="ml-2 rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-accent">atual</span>}
                   </p>
-                  <p className="text-xs text-muted-foreground">{summary(mine) || 'Sem posts ainda'}</p>
+                  <p className="text-xs text-muted-foreground">{campaign.metadata?.cv === 1 ? 'Origem · ' : ''}{summary(mine) || 'Sem posts ainda'}</p>
+                  {campaign.metadata?.cv === 1 && <p className="text-xs">Entregas por conta, agendadas ou publicadas neste período · {execution.get(cy.id) ?? 0}</p>}
                 </div>
                 {/* Semana passada só abre se ficou post para aprovar ou programar. */}
                 {campaign.status === 'active' && cy.status !== 'done' && (cy.end_date >= today || mine.some((p) => ['review', 'approved'].includes(stageOf(p) ?? ''))) && (
@@ -245,7 +261,7 @@ export function CampaignDetail() {
 
           <div className="space-y-6">
             <section className="space-y-2 rounded-2xl border bg-card p-5" data-testid="campaign-profile">
-              <ProfilePicker value={campaign.profile_id} needsReview={campaign.profile_needs_review}
+              <ProfilePicker disabled={campaign.metadata?.cv === 1} value={campaign.profile_id} needsReview={campaign.profile_needs_review}
                 onChange={(id) => void patch({ profile_id: id, profile_needs_review: false }, 'Perfil de comunicação atualizado — vale para as próximas criações.')} />
             </section>
             {campaign.moment && (
@@ -257,7 +273,7 @@ export function CampaignDetail() {
             )}
             <section className="space-y-2 rounded-2xl border bg-card p-5">
               <label htmlFor="campaign-networks" className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">Redes dos próximos posts</label>
-              <select id="campaign-networks" className={selectClass} value={networkChoice(campaign.metadata?.networks)}
+              <select disabled={campaign.metadata?.cv === 1} id="campaign-networks" className={selectClass} value={networkChoice(campaign.metadata?.networks)}
                 onChange={(e) => void patch({ metadata: { ...campaign.metadata, networks: NETWORK_CHOICES.find((c) => c.key === e.target.value)?.networks ?? [] } }, 'Redes atualizadas. Valem para as próximas propostas da Hive.')}>
                 {NETWORK_CHOICES.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
               </select>
@@ -285,9 +301,7 @@ export function CampaignDetail() {
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Situação da campanha</p>
               <div className="flex flex-wrap gap-2">
                 {campaign.status === 'active' && <Button variant="outline" onClick={() => patch({ status: 'paused' }, 'Campanha pausada.')}><Pause className="h-4 w-4" /> Pausar</Button>}
-                {campaign.status !== 'ended' && (
-                  <Button variant="outline" onClick={() => confirm('Encerrar esta campanha?') && patch({ status: 'ended' }, 'Campanha encerrada.')}><Flag className="h-4 w-4" /> Encerrar</Button>
-                )}
+
                 <Button variant="ghost" onClick={remove}><Trash2 className="h-4 w-4" /> Excluir campanha</Button>
               </div>
             </section>

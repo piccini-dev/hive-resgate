@@ -1,13 +1,13 @@
 // Ativação da campanha (Tela 07 → 08): grava a campanha e cria os ciclos semanais.
 import { campaignApi, cycleApi } from '@/lib/campaignApi';
-import { buildCycleRanges, mondayOf, toISODate } from './dates';
+import { mondayOf, toISODate } from './dates';
 import { finalizeStrategy, CAMPAIGN_PALETTE } from './strategy';
 import { cadenceFor, mergePrefs, PLATFORM_GUIDE } from '@/lib/schedule';
 import type {
   Campaign, CampaignCycle, CampaignMoment, CampaignType, DistributionPrefs, IntensityLevel,
   SocialAccount, StrategicFunction, StrategyMix,
 } from '@/types';
-import { addDays } from 'date-fns';
+
 
 export interface DraftStrategy {
   mix: StrategyMix;
@@ -48,24 +48,16 @@ export async function activateCampaign(p: {
     strategy: finalizeStrategy(p.strategy, p.weeks, p.focus),
     duration_weeks: p.weeks,
     start_date: toISODate(start),
-    end_date: toISODate(addDays(start, p.weeks * 7 - 1)),
+    end_date: null,
     product_id: p.productId ?? null,
     color: CAMPAIGN_PALETTE[p.existingCount % CAMPAIGN_PALETTE.length],
     account_ids: p.accounts.map((a) => a.id),
     cadence: p.cadence,
     activated_at: new Date().toISOString(),
     profile_id: p.profileId ?? null,
-    metadata: { content_source: 'archive', networks: p.networks ?? [] },
+    metadata: { cv: 1, content_source: 'archive', networks: p.networks ?? [], primary_account: (p.accounts.find(a => a.is_default) ?? p.accounts[0])?.id },
   });
-  const cycles = await cycleApi.createMany(buildCycleRanges(start, p.weeks).map((r) => ({
-    campaign_id: campaign.id,
-    idx: r.idx,
-    start_date: r.start_date,
-    end_date: r.end_date,
-    status: 'not_started' as const,
-    plan: null,
-    // O ciclo atual pede revisão já; os demais, até a véspera do início.
-    review_due: r.idx === 1 ? toISODate(today) : toISODate(addDays(new Date(`${r.start_date}T12:00:00`), -1)),
-  })));
+  // A transação do banco já criou o horizonte inicial.
+  const cycles = await cycleApi.listByCampaign(campaign.id);
   return { campaign, cycles };
 }

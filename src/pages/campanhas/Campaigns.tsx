@@ -68,11 +68,11 @@ export function Campaigns() {
                   <div className="text-muted-foreground">
                     {wk?.state === 'running' && <span className="font-medium text-foreground" data-testid="campaign-week">Semana {wk.current} de {wk.total}</span>}
                     {wk?.state === 'upcoming' && <span>Começa em breve</span>}
-                    {wk?.state === 'finished' && <span>Período concluído</span>}
+                    {wk?.state === 'finished' && c.status === 'active' && <span>Revisar planejamento</span>}
                     <span className="ml-2">· {produced === 0 ? 'Nenhum conteúdo produzido ainda' : `${produced} conteúdo${produced > 1 ? 's' : ''}`}</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="ghost" onClick={() => navigate(`/campanhas/${c.id}`)}>Editar ou encerrar</Button>
+                    <Button size="sm" variant="ghost" onClick={() => navigate(`/campanhas/${c.id}`)}>{c.status === 'ended' ? (c.metadata?.cv_close ? 'Ver histórico' : 'Finalizar revisão') : 'Editar ou encerrar'}</Button>
                     {c.status === 'active' && (
                       <Button size="sm" variant="outline" onClick={() => navigate(`/producao?campaign=${c.id}`)}>
                         {produced === 0 ? 'Iniciar produção' : 'Continuar produção'} <ArrowRight className="h-3.5 w-3.5" />

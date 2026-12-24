@@ -30,7 +30,7 @@ export interface PendingItem {
 }
 
 const iso = (d: Date) => format(d, 'yyyy-MM-dd');
-const LIVE_CAMPAIGN = (c: Campaign) => c.status === 'active' && !!c.start_date && !!c.end_date;
+const LIVE_CAMPAIGN = (c: Campaign) => c.status === 'active' && !!c.start_date && (c.metadata?.cv === 1 || !!c.end_date);
 
 export function dueLabel(due: string | null, today: Date, verb = 'Revisar'): string | null {
   if (!due) return null;
@@ -154,7 +154,7 @@ export function happening(d: HomeData): Happening {
   const t = new Date((d.today ?? new Date()).getTime());
   const cards = buildPipeline({ campaigns: d.campaigns, ideas: d.ideas, contents: d.contents, posts: d.posts });
   return {
-    activeCampaigns: d.campaigns.filter((c) => LIVE_CAMPAIGN(c) && c.end_date! >= iso(t)).length,
+    activeCampaigns: d.campaigns.filter(LIVE_CAMPAIGN).length,
     scheduled: d.posts.filter((p) => p.status === 'scheduled' && p.scheduled_date && new Date(p.scheduled_date) >= t).length,
     inProduction: cards.filter((c) => c.kind !== 'idea' && (c.column === 'rascunho' || c.column === 'pendente')).length,
   };
@@ -188,13 +188,17 @@ export function recommendations(d: HomeData): Recommendation[] {
   const out: Recommendation[] = d.metrics?.length
     ? performanceRecs({ posts: d.posts, metrics: d.metrics, contents: d.contents, today, editorialName: (s) => d.editorials?.find((e) => e.slug === s)?.name })
     : [];
-  const live = d.campaigns.filter((c) => LIVE_CAMPAIGN(c) && c.end_date! >= t);
+  const live = d.campaigns.filter(LIVE_CAMPAIGN);
   if (live.length === 0) {
     out.push({ id: 'first-campaign', title: 'Organize sua presença numa campanha', body: 'Com uma campanha, a Hive planeja os ciclos, sugere as ideias e mantém sua agenda coberta semana a semana.', cta: 'Criar campanha', to: '/campanhas/nova' });
   }
   for (const c of live) {
-    const left = differenceInCalendarDays(parseISO(c.end_date!), today);
-    if (left >= 0 && left <= 7) out.push({ id: `ending:${c.id}`, title: `${c.name} termina em ${left === 0 ? 'hoje' : `${left} dia${left > 1 ? 's' : ''}`}`, body: 'Vale planejar o próximo movimento para não deixar sua presença sem ritmo.', cta: 'Planejar próximo movimento', to: '/criar' });
+    const until = d.cycles.filter(cy => cy.campaign_id === c.id).map(cy => cy.end_date).sort().pop() ?? c.end_date;
+    if (until && differenceInCalendarDays(parseISO(until), today) <= 7) {
+      out.push({ id: `ending:${c.id}`, title: `Revisar planejamento · ${c.name}`,
+        body: until < t ? 'A campanha continua aberta. Revise o período anterior.' : 'Confira os próximos passos antes do fim do período planejado.',
+        cta: 'Revisar campanha', to: `/campanhas/${c.id}` });
+    }
   }
   const ready = d.posts.filter((p) => p.status === 'approved' && !p.scheduled_date);
   const soon = d.posts.filter((p) => p.status === 'scheduled' && p.scheduled_date && differenceInCalendarDays(new Date(p.scheduled_date), today) <= 3 && new Date(p.scheduled_date) >= today);

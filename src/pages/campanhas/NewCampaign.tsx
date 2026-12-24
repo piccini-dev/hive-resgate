@@ -23,6 +23,7 @@ import { useAuthStore } from '@/store/authStore';
 import { normalizeMix, phasesToMatrix, weeklyFocus } from '@/lib/campaign/strategy';
 import { activateCampaign, defaultCadence, defaultCampaignName, type DraftStrategy } from '@/lib/campaign/activate';
 import { buildCycleRanges, formatDay, mondayOf } from '@/lib/campaign/dates';
+import { chooseChannel } from '@/lib/campaign/living';
 import { NETWORK_CHOICES, type NetworkChoice } from '@/lib/campaign/labels';
 import type { BeeProduct, Campaign, CampaignCycle, CampaignMoment, CampaignType, SocialAccount } from '@/types';
 import { useBack } from '@/lib/navigation';
@@ -59,17 +60,22 @@ export function NewCampaign() {
   const [result, setResult] = useState<{ campaign: Campaign; cycles: CampaignCycle[] } | null>(null);
   // Perfil de comunicação da campanha (default = padrão da marca, visível e alterável).
   const [profileId, setProfileId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('profile'));
-  useEffect(() => { identityApi.profiles().then((ps) => setProfileId((cur) => cur ?? ps.find((p) => p.is_default)?.id ?? ps[0]?.id ?? null)).catch(() => {}); }, []);
 
   useEffect(() => {
     accountApi.list().then((a) => setAccounts(a.filter((x) => x.status === 'connected'))).catch(() => setAccounts([]));
     campaignApi.list().then((c) => setExistingCount(c.length)).catch(() => {});
+    void identityApi.profiles().then(rows => {
+      const active = rows.filter(p => p.status === 'active');
+      const preferred = active.find(p => p.is_default) ?? (active.length === 1 ? active[0] : null);
+      if (preferred) setProfileId(id => id ?? preferred.id);
+    }).catch(() => undefined);
     productApi.list().then(setProducts).catch(() => setProducts([]));
   }, []);
 
   const product = products.find((p) => p.id === productId);
   // Rede sem conta conectada: avisa já no primeiro passo, não depois de a proposta ficar pronta.
-  const noAccount = (NETWORK_CHOICES.find((c) => c.key === network)?.networks ?? []).find((n) => !accounts.some((a) => a.platform === n));
+  const channel = chooseChannel(network, intent, accounts);
+  const noAccount = channel && !accounts.some(a => a.platform === channel) ? channel : undefined;
   const stepNo = STEPS.indexOf(step) + 1;
   const w = weeks === -1 ? Number(customWeeks) : weeks;
   const validWeeks = Number.isInteger(w) && w >= 1 && w <= 52;
@@ -79,7 +85,7 @@ export function NewCampaign() {
   async function propose(change?: string) {
     setBusy('proposta');
     try {
-      const base = { type, intent: intent.trim() || undefined, user_note: change || undefined, profile_id: profileId ?? undefined };
+      const base = { type, channel, intent: intent.trim() || undefined, user_note: change || undefined, profile_id: profileId ?? undefined };
       const m = await edge.campaignMoment(base);
       const s = await edge.campaignStrategy({ ...base, mode: 'recommend', moment: { label: m.moment.label, summary: m.moment.summary }, product_id: productId || undefined });
       setMoment({ ...m.moment, confirmed: true, adjust_note: change || null });
@@ -97,7 +103,8 @@ export function NewCampaign() {
     if (!strategy || !moment) return;
     if (!validWeeks) { toast.error('Informe um período entre 1 e 52 semanas.'); return; }
     if (accounts.length === 0) { toast.error('Conecte ao menos uma conta antes de ativar (Configurações › Contas).'); return; }
-    const networks = NETWORK_CHOICES.find((c) => c.key === network)?.networks ?? [];
+    if (!channel) { toast.error('Escolha uma rede conectada.'); return; }
+    const networks = [channel];
     const missing = networks.find((n) => !accounts.some((a) => a.platform === n));
     if (missing) { toast.error(`Conecte uma conta do ${missing === 'linkedin' ? 'LinkedIn' : 'Instagram'} em Configurações › Contas, ou volte e escolha outra rede.`); return; }
     // Rede escolhida: só as contas dela entram na campanha (volume e agenda seguem a escolha).
@@ -114,7 +121,7 @@ export function NewCampaign() {
       // A aprovação continua sendo uma decisão separada, no detalhe da campanha; se falhar aqui, é gerada lá.
       await edge.acjCampaignPlan({
         adoption: 'native',
-        draft: { profile_id: profileId, name: r.campaign.name, type, intent: intent.trim() || undefined, moment: { label: moment.label, summary: moment.summary },
+        draft: { profile_id: r.campaign.profile_id, name: r.campaign.name, type, intent: intent.trim() || undefined, moment: { label: moment.label, summary: moment.summary },
           strategy: { mix, rationale: strategy.rationale, phases: strategy.phases }, weeks: w, product_id: productId || null },
       }).then((p) => acjPlanApi.create(r.campaign.id, p.plan)).catch(() => {});
       setResult(r);
@@ -162,10 +169,10 @@ export function NewCampaign() {
             placeholder="Ex.: quero ser mais reconhecido como referência em liderança sistêmica e chegar a novos líderes." />
         </div>
         <div className="space-y-2" role="group" aria-labelledby="networks-label">
-          <p id="networks-label" className="text-sm font-medium leading-none">Em quais redes você quer publicar?</p>
+          <p id="networks-label" className="text-sm font-medium leading-none">Em qual rede você quer publicar?</p>
           <div className="grid gap-3 sm:grid-cols-2">
-            {NETWORK_CHOICES.map((c) => <ChoiceCard key={c.key} testId={`network-${c.key}`} selected={network === c.key} onClick={() => setNetwork(c.key)} title={c.title}
-              description={c.key === 'auto' ? 'Ela decide a rede e o formato de cada post.' : undefined} />)}
+            {NETWORK_CHOICES.filter(c => c.key !== 'both').map((c) => <ChoiceCard key={c.key} testId={`network-${c.key}`} selected={network === c.key} onClick={() => setNetwork(c.key)} title={c.title}
+              description={c.key === 'auto' ? 'A Hive sugere uma única rede para a campanha.' : undefined} />)}
           </div>
           {noAccount && (
             <p className="text-sm text-amber-700" role="status" data-testid="network-missing">
@@ -218,7 +225,9 @@ export function NewCampaign() {
         )}
 
         <section className="space-y-3">
-          <h2 className="font-display text-lg font-semibold">Duração</h2>
+          <h2 className="font-display text-lg font-semibold">Planejamento inicial</h2>
+          <p>Canal da campanha · {channel === 'linkedin' ? 'LinkedIn' : channel === 'instagram' ? 'Instagram' : 'Selecione uma rede'}</p>
+          <p className="text-sm text-muted-foreground">Escolha quantas semanas planejar agora. A campanha continuará aberta até você encerrá-la.</p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {DURATIONS.map((n) => (
               <ChoiceCard key={n} testId={`weeks-${n}`} selected={weeks === n} onClick={() => pickWeeks(n)}
