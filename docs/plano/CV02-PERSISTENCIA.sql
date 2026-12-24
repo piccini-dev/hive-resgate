@@ -100,6 +100,7 @@ drop policy if exists cv02_versions_insert on public.cv02_objective_versions;
 create policy cv02_versions_insert on public.cv02_objective_versions for insert to authenticated with check (
   (select auth.uid())=user_id
   and exists(select 1 from pg_catalog.pg_timezone_names tz where tz.name=cv02_objective_versions.timezone)
+  and effective_from >= (now() at time zone timezone)::date
   and exists(select 1 from public.campaigns c join public.social_accounts a on a.id=cv02_objective_versions.account_id
     where c.id=cv02_objective_versions.campaign_id and c.user_id=cv02_objective_versions.user_id
       and a.user_id=cv02_objective_versions.user_id and a.platform=cv02_objective_versions.platform
@@ -132,6 +133,7 @@ create policy cv02_records_insert on public.cv02_objective_records for insert to
     where g.id=cv02_objective_records.objective_version_id and g.user_id=cv02_objective_records.user_id and g.source='manual'
       and c.user_id=g.user_id and a.user_id=g.user_id and a.platform=g.platform and a.id=any(c.account_ids)
       and c.profile_id=g.profile_id and not coalesce(c.profile_needs_review,false) and c.metadata->>'cv'='1'
+      and coalesce(c.metadata->'cv_close'->>'mode','')<>'simple'
       and (c.status in ('active','paused') or (c.status='ended' and c.metadata->'cv_close'->>'mode'='review'))
       and cv02_objective_records.recorded_day=(now() at time zone g.timezone)::date
       and cv02_objective_records.event_day>=g.effective_from
@@ -153,6 +155,7 @@ create policy cv02_recon_insert on public.cv02_reconciliations for insert to aut
       and g.source='manual' and g.objective<>'instagram_growth'
       and c.user_id=g.user_id and a.user_id=g.user_id and a.platform=g.platform and a.id=any(c.account_ids)
       and c.profile_id=g.profile_id and not coalesce(c.profile_needs_review,false) and c.metadata->>'cv'='1'
+      and coalesce(c.metadata->'cv_close'->>'mode','')<>'simple'
       and (c.status in ('active','paused') or (c.status='ended' and c.metadata->'cv_close'->>'mode'='review'))
       and cv02_reconciliations.period_from>=g.effective_from
       and cv02_reconciliations.checked_day=(now() at time zone g.timezone)::date)
