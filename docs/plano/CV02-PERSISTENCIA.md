@@ -28,3 +28,19 @@ Schema existente conferido em 24/12/2026 por SELECT de metadados (não de linhas
 ## Reversão
  
 Primeiro retirar o consumidor CV-02 da aplicação; preservar os quatro históricos (exportação controlada, sem dados sensíveis). Revogar novas inserções sem remover leitura histórica, se necessário. Uma eventual remoção física das quatro tabelas exige confirmação explícita e backup verificado; preceder a remoção das tabelas dependentes antes das metas. Não executar rollback destrutivo automático. A proposta ainda não tem migração/rollback aplicados.
+
+
+## Ensaio reproduzível do rascunho (190)
+
+O arquivo CV02-PERSISTENCIA-TEST.sql cria **apenas em cluster PostgreSQL local e descartável** um schema mínimo, dois donos fictícios, campanhas e contas fictícias, dois papéis sem login, aplica e reaplica o rascunho e testa permissões. O banco deve ser novo e vazio, nome exato hive_cv02_isolated, com nenhuma role anon/authenticated pré-existente. Não usar cluster de desenvolvimento compartilhado, túnel nem encaminhamento de porta para Supabase ou Bee. A senha/credenciais do ambiente real não entram nesse ensaio.
+
+No cluster local dedicado e já iniciado, use um usuário administrador **somente do teste**; crie um banco novo com nome exato e execute:
+
+```sh
+createdb -h 127.0.0.1 hive_cv02_isolated
+psql -X -h 127.0.0.1 -d hive_cv02_isolated -v CV02_ISOLATED=YES -f docs/plano/CV02-PERSISTENCIA-TEST.sql
+```
+
+O script verifica host loopback/socket local, nome e vazio do banco, ausência de papéis e confirmação. Sem essas condições, aborta antes de criar estrutura. O marcador CV02_SQL_RLS_OK deve aparecer somente ao final, sem erros, e todas as verificações de permissão devem passar. Descartar o cluster de teste depois da execução. Este ensaio simplifica a função auth.uid e não substitui teste do Data API/Supabase real em desenvolvimento isolado nem a regressão completa do aplicativo.
+
+**Situação em 24/12/2026:** infraestrutura local PostgreSQL/psql não disponível; projeto Supabase Bee tem somente ambiente principal e nenhuma branch de desenvolvimento. O ensaio foi escrito, não executado. Não criar branch/projeto pago nem executar DDL no banco compartilhado para contornar essa limitação. Validação de SQL/RLS permanece pendente.
