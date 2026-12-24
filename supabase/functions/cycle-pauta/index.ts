@@ -32,6 +32,8 @@ const FN_DEFAULT_EDITORIAL: Record<Fn, string> = {
   relacionamento: 'historia-pessoal-vulneravel', produtos: 'bastidor-da-bee',
 };
 
+// CV-02: mesmas orientações na pauta clássica e na produção pelo acervo.
+import { cv02CycleDirections,CV02_DIRECTION_GUIDANCE } from '../_shared/cv02-plan-context.ts';
 interface Input { cycle_id: string; mode?: 'full' | 'refresh' | 'swap'; purpose?: 'knowledge_pauta'; idea_id?: string }
 interface Plan {
   needs: Array<{ function: Fn; count: number }>;
@@ -129,8 +131,9 @@ Deno.serve(async (req: Request) => {
     if (!cycle) return errorResponse('Ciclo não encontrado', 404);
     if (!cycle.plan?.needs?.length) return errorResponse('Confirme o planejamento do ciclo antes de gerar a pauta.', 400);
     const plan = cycle.plan;
-    const [campaign] = await fetchRest<Array<{ name: string; type: string; intent: string | null; moment: { label?: string; summary?: string } | null; strategy: { mix?: Record<string, number> } | null; product_id: string | null; duration_weeks: number | null }>>(
-      `/campaigns?id=eq.${cycle.campaign_id}&select=name,type,intent,moment,strategy,product_id,duration_weeks&limit=1`);
+    const [campaign] = await fetchRest<Array<{ name: string; type: string; intent: string | null; moment: { label?: string; summary?: string } | null; strategy: { mix?: Record<string, number> } | null; product_id: string | null; duration_weeks: number | null; metadata?: {cv?:number}; account_ids?:string[] }>>(
+      `/campaigns?id=eq.${cycle.campaign_id}&user_id=eq.${userId}&select=name,type,intent,moment,strategy,product_id,duration_weeks,metadata,account_ids&limit=1`);
+    const cv02Directions=await cv02CycleDirections(userId,cycle.campaign_id,cycle.id,campaign?.account_ids??[],campaign?.metadata?.cv===1);
 
     const cycleIdeas = await fetchRest<Array<{ id: string; title: string; strategic_function: Fn; channels: OutIdea['channels']; status: string; acj_primary: string | null }>>(
       `/ideas?cycle_id=eq.${cycle.id}&status=neq.discarded&select=id,title,strategic_function,channels,status,acj_primary`);
@@ -194,11 +197,13 @@ Deno.serve(async (req: Request) => {
       (!rctx || rctx.emitter.kind === 'person') && core[0]?.voz_como_escreve ? `COMO O AUTOR ESCREVE: ${core[0].voz_como_escreve}` : '',
       rctx ? contextBlock(rctx, { short: true }) : '',
       rctx ? 'As ideias falam com o PÚBLICO PRIORITÁRIO do perfil e cabem nos territórios da frente. Ofertas só quando a intenção da campanha pedir.' : '',
+      ...(cv02Directions.length?[CV02_DIRECTION_GUIDANCE]:[]),
       'Português do Brasil.',
     ].filter(Boolean).join('\n');
 
     const usr = [
       `CAMPANHA: ${campaign?.name ?? ''} (${campaign?.type === 'vendas' ? 'vendas/lançamento' : 'orgânica'}) · ciclo ${cycle.idx}${campaign?.duration_weeks ? ` de ${campaign.duration_weeks}` : ''}`,
+      cv02Directions.length ? 'ORIENTAÇÕES CV-02 CONFIRMADAS: '+JSON.stringify(cv02Directions) : '',
       campaign?.intent ? `INTENÇÃO: ${campaign.intent}` : '',
       campaign?.moment?.label ? `MOMENTO: ${campaign.moment.label} — ${campaign.moment.summary ?? ''}` : '',
       products[0] ? `PRODUTO: ${products[0].name}${products[0].promessa ? ` — ${products[0].promessa}` : ''}` : '',

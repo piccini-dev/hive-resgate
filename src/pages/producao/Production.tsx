@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Cv02PlanContext } from '@/components/campaign/Cv02NextCycleDecision';
+import { cv02EvidenceEnabled } from '@/components/campaign/CampaignObjectiveEvidence';
 import { ProductionStepper } from '@/components/production/ProductionStepper';
 import { CampaignCyclePicker } from '@/components/production/CampaignCyclePicker';
 import { PlanStep } from '@/components/production/PlanStep';
@@ -156,7 +158,8 @@ export function Production() {
             />
           )}
         </aside>
-        <main className="min-w-0">
+        <main className="min-w-0 space-y-4">
+          {campaign&&cycle&&campaign.metadata?.cv===1&&<Cv02PlanContext key={cycle.id} cycle={cycle} accounts={accounts} enabled={cv02EvidenceEnabled}/>}
           {!campaign || !cycle ? (
             <div className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground" data-testid="choose-work">
               {!campaign ? 'Escolha em qual campanha você quer trabalhar (ao lado). A Hive não abre uma campanha por conta própria quando há mais de uma.' : 'Escolha o ciclo para continuar.'}

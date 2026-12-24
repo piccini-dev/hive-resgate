@@ -17,6 +17,7 @@ export function validationBatches(args){
   if(args.includes('--final')){
     if(args.length!==1)throw Error('O modo final não aceita filtros adicionais.');
     return [
+      ['e2e/f36-cv02-evidence.spec.ts','--repeat-each=3'], // CV-02: validar persistência e UI antes da regressão geral.
       ['e2e/f1-contas.spec.ts','e2e/f12-marcos-photo.spec.ts','e2e/f23-fundacao-e2.spec.ts','e2e/f26-navegacao-e5.spec.ts','e2e/f27-olhar-bee.spec.ts','e2e/f29-bases-producao.spec.ts','e2e/f4-desenvolvimento.spec.ts','--max-failures=5'],
       ['e2e/f34-marcas-contexto.spec.ts','e2e/f17-minha-identidade.spec.ts','e2e/f19-isolamento.spec.ts'],
       ['e2e/f34-marcas-contexto.spec.ts','--grep=atrasada|erro.de.cadastro|dois.envios|falha.de.leitura|troca.cancelada','--repeat-each=3'],
@@ -207,6 +208,9 @@ async function main() {
       await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261217000100_editorial_intelligence_access.sql'),'utf8'));
     }
     for (const folder of ['migrations','rollback','migrations']) await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261223000001_cv01.sql'),'utf8'));
+    // CV-02: aplica/rollback/reaplica exclusivamente no banco descartável.
+    for (const folder of ['migrations','rollback','migrations']) await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261224000002_cv02_evidence.sql'),'utf8'));
+    for (const folder of ['migrations','rollback','migrations']) await db.query(await readFile(path.join(ROOT,'supabase',folder,'20261224000003_cv02_plan_decisions.sql'),'utf8'));
     await db.query(await readFile(path.join(ROOT,'e2e/local/opportunities.sql'),'utf8'));
     await db.query("NOTIFY pgrst,'reload schema'");
     for(const id of ['media','design','packages']){
@@ -236,7 +240,7 @@ async function main() {
     if(!ready){runtimeDiagnostics();throw Error('Funções locais não ficaram prontas.');}
     const batches=validationBatches(process.argv.slice(2));
     const guard=pathToFileURL(path.join(ROOT,'e2e/local/deny-hosted.mjs')).href;
-    const env={...process.env,NODE_OPTIONS:`${process.env.NODE_OPTIONS??''} --import ${guard}`,HIVE_E2E_LOCAL:'1',HIVE_E2E_BACKEND_URL:backend,HIVE_E2E_MANAGEMENT_URL:'http://127.0.0.1:54330',VITE_SUPABASE_URL:backend,VITE_SUPABASE_PUBLISHABLE_KEY:anon,SUPABASE_ACCESS_TOKEN:adminKey,E2E_EMAIL:email,E2E_PASSWORD:password,E2E_USER_ID:userId};
+    const env={...process.env,NODE_OPTIONS:`${process.env.NODE_OPTIONS??''} --import ${guard}`,HIVE_E2E_LOCAL:'1',HIVE_E2E_BACKEND_URL:backend,HIVE_E2E_MANAGEMENT_URL:'http://127.0.0.1:54330',VITE_CV02_EVIDENCE_ENABLED:'true',VITE_SUPABASE_URL:backend,VITE_SUPABASE_PUBLISHABLE_KEY:anon,SUPABASE_ACCESS_TOKEN:adminKey,E2E_EMAIL:email,E2E_PASSWORD:password,E2E_USER_ID:userId};
     let complete=false;
     for(const [i,args] of batches.entries()){
       console.log(`HIVE_LOCAL_STAGE ${i+1}/${batches.length}: ${args.length?args.join(' '):'SUÍTE COMPLETA SEM FILTROS'}`);
