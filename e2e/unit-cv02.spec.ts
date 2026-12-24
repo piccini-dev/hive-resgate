@@ -227,3 +227,62 @@ test('CV-02 objetivo: saldo compartilhado da conta, referência equivalente e ne
     .toEqual({account_id:'a',source:'instagram_api',date:'2026-12-07',followers:125});
   expect(followerSampleFromSnapshot('a','instagram',{profile:{followers_count:125}},'America/Sao_Paulo')).toBeNull();
 });
+
+
+import { compareObservations, comparisonAge, type ComparableObservation, type ComparisonScope } from '../src/lib/campaign/cv02-comparison';
+const cs: ComparisonScope = { campaignId:'c',profileId:'p',accountId:'a',platform:'instagram',
+  current:{from:'2026-12-08T00:00:00Z',to:'2026-12-15T00:00:00Z'},
+  reference:{from:'2026-12-01T00:00:00Z',to:'2026-12-08T00:00:00Z'},asOf:'2026-12-24T00:00:00Z'};
+const co = (id:string, overrides:Partial<ComparableObservation> = {}):ComparableObservation => ({
+  postId:id, originalId:id,campaignId:'c',profileId:'p',accountId:'a',platform:'instagram',
+  format:'image',intent:'autoridade',source:'instagram_api',distribution:'organic',metric:'reach',
+  publishedAt:'2026-12-09T00:00:00Z',capturedAt:'2026-12-13T00:00:00Z',value:10,...overrides,
+});
+const prevRows = (campaignId='c') => Array.from({length:5},(_,i)=>co('prev-'+i,
+  {campaignId,publishedAt:'2026-12-02T00:00:00Z',capturedAt:'2026-12-06T00:00:00Z',value:0}));
+
+test('CV-02 referência: equivalência, mediana, zero e deduplicação de original',()=>{
+  const now=Array.from({length:5},(_,i)=>co('now-'+i,{value:10+i}));
+  const report=compareObservations([...now,...prevRows(),co('duplicate',{originalId:'now-0',capturedAt:'2026-12-14T00:00:00Z',value:11})],cs);
+  expect(report.groups).toHaveLength(1);
+  expect(report.groups[0]).toMatchObject({currentSample:5,referenceSample:5,comparison:{current:12,reference:0,delta:12,relativePct:null}});
+  expect(report.interpretation).toBe('observational');
+  expect(compareObservations([...now.slice(1),...prevRows()],cs).groups[0].comparison.current).toBeNull();
+  expect(compareObservations([...now,...prevRows().slice(1)],cs).groups[0].comparison.reference).toBeNull();
+  expect(compareObservations([...now,...prevRows()],{...cs,reference:{from:'2026-12-02T00:00:00Z',to:'2026-12-08T00:00:00Z'}}).referenceEligible).toBe(false);
+});
+
+test('CV-02 referência: não mistura distribuição, intenção, conta, formato, fonte ou idade',()=>{
+  const base=Array.from({length:5},(_,i)=>co('now-'+i));
+  const extra=[co('paid',{distribution:'paid'}),co('other-intent',{intent:'presenca'}),
+    co('other-source',{source:'manual'}),co('other-format',{format:'carousel'}),
+    co('older',{capturedAt:'2026-12-18T00:00:00Z'}),co('unripe',{capturedAt:'2026-12-10T00:00:00Z'}),
+    co('future',{capturedAt:'2026-12-25T00:00:00Z'}),co('unknown',{distribution:null}),
+    co('missing',{value:null}),co('other-account',{accountId:'b'}),co('other-profile',{profileId:'x'})];
+  const r=compareObservations([...base,...extra,...prevRows()],cs);
+  const organic=r.groups.find(g=>g.currentSample===5)!;
+  expect(organic.referenceSample).toBe(5);
+  expect(r.groups.filter(g=>g.currentSample===1)).toHaveLength(5);
+  expect(r.groups.filter(g=>g.currentSample===1).every(g=>g.comparison.reference===null && g.comparison.current===null)).toBe(true);
+  expect(r.excluded.current).toBe(4);
+  expect(comparisonAge(1,'story')).toBe('1–3d');
+  expect(comparisonAge(1,'image')).toBeNull();
+});
+
+test('CV-02 referência: campanha anterior só se explicitamente revisada; conflitos não criam amostras',()=>{
+  const now=Array.from({length:5},(_,i)=>co('now-'+i));
+  expect(compareObservations([...now,...prevRows('legacy')],cs).groups[0].referenceSample).toBe(0);
+  expect(compareObservations([...now,...prevRows('legacy')],{...cs,reviewedReferenceCampaignIds:['legacy']}).groups[0].referenceSample).toBe(5);
+  const conflict=compareObservations([...now,co('conflict',{originalId:'now-0',value:999}),...prevRows()],cs);
+  expect(conflict.conflicts.current).toBe(1);
+  expect(conflict.groups[0].currentSample).toBe(4);
+  expect(conflict.groups[0].comparison.current).toBeNull();
+});
+
+test('CV-02 referência: contraste só com pelo menos três observações por lado',()=>{
+  const now=Array.from({length:6},(_,i)=>co('now-'+i,{variant:i<3?'storytelling':'concept',value:i<3?20:5}));
+  const r=compareObservations(now,cs);
+  expect(r.groups[0].contrasts).toHaveLength(2);
+  expect(r.groups[0].contrasts.find(c=>c.variant==='storytelling')).toMatchObject({sample:3,peerSample:3,delta:15,interpretation:'observational'});
+  expect(compareObservations(now.slice(0,5),cs).groups[0].contrasts).toEqual([]);
+});
