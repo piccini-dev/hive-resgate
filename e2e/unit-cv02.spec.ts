@@ -464,3 +464,37 @@ test('CV-02 API: evento e reconciliação por versão manual, erro não repete e
   await expect(createCv02Store({transport:failure.transport,enabled:()=>true,userId:()=>ss.userId,now:storeNow}).recordEvent(selected,ev)).rejects.toThrow('network');
   expect(failure.calls.filter(c=>c.method==='INSERT')).toHaveLength(1);
 });
+
+
+import { canObjectivePanel, cycleObjectiveWindow, evidenceFlag, objectiveOptions, parseOptionalCount,parseOptionalMoney } from '../src/lib/campaign/cv02-ui';
+
+test('CV-02 interface: portão desligado por padrão, elegibilidade e objetivos por canal',()=>{
+  expect([undefined,false,true,'false','1','TRUE'].map(evidenceFlag)).toEqual([false,false,false,false,false,false]);
+  expect(evidenceFlag('true')).toBe(true);
+  expect(canObjectivePanel({...rc,status:'draft'})).toBe(true);
+  expect(canObjectivePanel({...rc,status:'ended',metadata:{cv:1,cv_close:{mode:'simple'}}})).toBe(false);
+  expect(canObjectivePanel({...rc,status:'ended',metadata:{cv:1,cv_close:{mode:'review'}}})).toBe(true);
+  expect(canObjectivePanel({...rc,status:'active',profile_needs_review:true})).toBe(false);
+  expect(canObjectivePanel({...rc,status:'active',metadata:{}})).toBe(false);
+  expect(objectiveOptions('instagram')).toContain('instagram_growth');
+  expect(objectiveOptions('instagram')).not.toContain('linkedin_authority');
+  expect(objectiveOptions('linkedin')).toContain('linkedin_authority');
+  expect(objectiveOptions('linkedin')).not.toContain('instagram_growth');
+  expect(objectiveOptions('facebook')).toEqual([]);
+});
+
+test('CV-02 interface: meta ausente não é zero; dinheiro em centavos e fim inclusivo do ciclo',()=>{
+  expect(parseOptionalCount('')).toBeNull();
+  expect(parseOptionalCount('0')).toBe(0);
+  expect(parseOptionalCount('-4',true)).toBe(-4);
+  expect(()=>parseOptionalCount('-1')).toThrow();
+  expect(()=>parseOptionalCount('1,5')).toThrow();
+  expect(parseOptionalMoney('')).toBeNull();
+  expect(parseOptionalMoney('0')).toBe(0);
+  expect(parseOptionalMoney('12,09')).toBe(1209);
+  expect(parseOptionalMoney('12.9')).toBe(1290);
+  expect(()=>parseOptionalMoney('1.234,50')).toThrow();
+  expect(()=>parseOptionalMoney('-5')).toThrow();
+  expect(cycleObjectiveWindow('2026-12-28','2026-12-31','2027-01-01')).toEqual({from:'2026-12-28',to:'2027-01-01',asOf:'2027-01-01'});
+  expect(()=>cycleObjectiveWindow('2026-12-30','2026-12-28','2026-12-30')).toThrow();
+});
