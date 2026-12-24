@@ -1054,7 +1054,7 @@ export function Agenda() {
           ? isoToLocalInput(selected.published_at).slice(0,10) : when ? dayKey(when) : null;
         const executor = camp && dayOfExecution ? executionCycle(cycles, camp.id, dayOfExecution) : undefined;
         const info = queueInfo.get(selected.id);
-        const tips = suggestionsFor(selected, when ? executor : cyc, learnedTimes[selected.platform]);
+        const tips = suggestionsFor(selected, camp?.metadata?.cv === 1 && when ? executor : cyc, learnedTimes[selected.platform]);
         const imgs = Object.values(selected.rendered_slides ?? {}).filter(Boolean);
         const shown = imgs.length ? imgs : Object.values(selected.generated_images ?? {}).filter(Boolean);
         const isPublished = isPublishedHistory(selected);
