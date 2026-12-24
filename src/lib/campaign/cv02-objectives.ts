@@ -79,7 +79,7 @@ function measure(s: ObjectiveScope, w: ObjectiveWindow, input: ObjectiveInputs) 
   }
   const sales = s.objective === 'formation_sale';
   const commercial = sales || s.objective === 'b2b_opportunity';
-  const scoped = (input.records ?? []).filter(r => same(s, r) && r.eventDay >= w.from && r.eventDay < w.to
+  const scoped = (input.records ?? []).filter(r => same(s, r) && (!Number.isFinite(dayNumber(r.eventDay)) || (r.eventDay >= w.from && r.eventDay < w.to))
     && (!Number.isFinite(dayNumber(r.recordedDay)) || r.recordedDay <= w.asOf));
   const groups = new Map<string, ObjectiveRecord[]>();
   let ambiguous = 0;
@@ -116,9 +116,13 @@ function measure(s: ObjectiveScope, w: ObjectiveWindow, input: ObjectiveInputs) 
       else revenueObserved += last.revenueMinor;
     }
   }
-  const checked = w.asOf >= w.to && (input.reconciliations ?? []).some(r =>
-    same(s, r) && r.from === w.from && r.to === w.to && r.complete && present(r.receiptId)
+  const checks = (input.reconciliations ?? []).filter(r =>
+    same(s, r) && r.from === w.from && r.to === w.to
     && Number.isFinite(dayNumber(r.checkedDay)) && r.checkedDay >= w.to && r.checkedDay <= w.asOf);
+  const lastCheck = checks.map(r => r.checkedDay).sort().slice(-1)[0];
+  const latestChecks = checks.filter(r => r.checkedDay === lastCheck);
+  const checked = w.asOf >= w.to && latestChecks.length > 0
+    && latestChecks.every(r => r.complete && present(r.receiptId));
   const complete = checked && ambiguous === 0;
   const observedCount = entities.size || (complete ? 0 : null);
   const observedRevenue = sales && !revenueUnknown && Number.isSafeInteger(revenueObserved)
