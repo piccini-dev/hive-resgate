@@ -92,3 +92,58 @@ test('CV-02 · saldo só com pontos exatos da mesma conta e fonte, sem atribuiç
   expect(followerBalance([...samples,{...final,followers:99}],s).balance).toBeNull();
   expect(followerBalance([{...initial,followers:0},final],s).balance).toBe(98);
 });
+
+
+import { readCampaignEvidence, type ReadingCampaign, type ReadingPost } from '../src/lib/campaign/cv02-reading';
+
+const rc: ReadingCampaign = { id: 'c', profile_id: 'profile', account_ids: ['a', 'b'], metadata: { cv: 1 } };
+const ra = [{ id: 'a', platform: 'instagram' }, { id: 'b', platform: 'linkedin' }];
+const rw = { from: '2026-12-01T00:00:00Z', to: '2026-12-24T00:00:00Z', asOf: '2026-12-23T00:00:00Z' };
+const rp = (id: string, overrides: Partial<ReadingPost> = {}): ReadingPost => ({
+  id, campaign_id: 'c', profile_id: 'profile', account_id: 'a', platform: 'instagram',
+  format: 'image', status: 'published', published_at: '2026-12-10T00:00:00Z', ...overrides,
+});
+const rm = (post_id: string, overrides: Partial<CoverageCapture> = {}): CoverageCapture => ({
+  post_id, account_id: 'a', source: 'instagram_api', captured_at: '2026-12-15T00:00:00Z', reach: 0, ...overrides,
+});
+
+test('CV-02 leitura: contas e fontes separadas, zero válido, captura precoce não é madura', () => {
+  const result = readCampaignEvidence(rc, ra, [rp('a1'), rp('a2', { published_at: '2026-12-22T00:00:00Z' }),
+    rp('b1', { account_id: 'b', platform: 'linkedin' })], [], [
+    rm('a1'), rm('a1', { source: 'manual', reach: 10 }),
+    rm('a2', { captured_at: '2026-12-22T03:00:00Z' }), rm('b1', { account_id: 'b', source: 'linkedin_export', impressions: 11, reach: null }),
+    rm('a1', { account_id: 'b', source: 'foreign' }),
+    rm('a1', { source: 'future', captured_at: '2026-12-24T00:00:00Z' }),
+    rm('a1', { source: 'missing', reach: null }),
+  ], rw);
+  expect(result.status).toBe('ready');
+  if (result.status !== 'ready') throw new Error('unexpected status');
+  const [a, b] = result.accounts;
+  expect(a.published).toBe(2);
+  expect(a.immature).toBe(1);
+  expect(a.sources.map(s => s.source)).toEqual(['instagram_api', 'manual']);
+  expect(a.sources[0].coverage).toMatchObject({ measured: 2, matureMeasured: 1, immature: 1 });
+  expect(a.sources[0].captures[0].reach).toBe(0);
+  expect(a.sources[1].coverage.measured).toBe(1);
+  expect(b.sources.map(s => s.source)).toEqual(['linkedin_export']);
+});
+
+test('CV-02 leitura: período, perfil, snapshot, conta e data ausente têm tratamento explícito', () => {
+  const result = readCampaignEvidence(rc, ra, [
+    rp('ok', { profile_id: null, context_snapshot_id: 'known' }),
+    rp('wrong', { profile_id: 'other' }), rp('unknown', { profile_id: null }),
+    rp('conflict', { context_snapshot_id: 'conflict' }), rp('missing-snapshot', { context_snapshot_id: 'missing' }),
+    rp('outside', { published_at: rw.to }), rp('before', { published_at: '2026-11-30T23:59:59Z' }),
+    rp('other-campaign', { campaign_id: 'other' }), rp('wrong-platform', { platform: 'linkedin' }),
+    rp('date-missing', { published_at: null }), rp('scheduled', { status: 'scheduled', published_at: null }),
+  ], [{ id: 'known', profile_id: 'profile' }, { id: 'conflict', profile_id: 'other' }], [], rw);
+  if (result.status !== 'ready') throw new Error('unexpected status');
+  expect(result.gaps).toEqual({ attribution: 4, account: 1, publicationDate: 1, missingAccounts: 0 });
+  expect(result.accounts[0]).toMatchObject({ published: 1, scheduled: 1, sources: [] });
+  expect(result.accounts[1]).toMatchObject({ published: 0, sources: [] });
+});
+
+test('CV-02 leitura: legado e perfil não revisado não entram automaticamente', () => {
+  expect(readCampaignEvidence({ ...rc, metadata: {} }, ra, [rp('a1')], [], [rm('a1')], rw)).toEqual({ status: 'review_required' });
+  expect(readCampaignEvidence({ ...rc, profile_needs_review: true }, ra, [rp('a1')], [], [rm('a1')], rw)).toEqual({ status: 'review_required' });
+});
