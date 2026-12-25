@@ -266,3 +266,19 @@ begin
  end loop;
  return case when jobs>0 then 'ready' when n>0 then 'indexing' else 'waiting' end;
 end $function$
+
+-- Testes puros: nenhum dado real e nenhuma chamada ao modelo.
+do $test$
+begin
+ if hive_ops.acceleration_gate_161('active',0,0,0,0,true)<>'active' then raise exception 'inicio'; end if;
+ if hive_ops.acceleration_gate_161('active',100,100,0,0,true)<>'paused' then raise exception 'teto diario';end if;
+ if hive_ops.acceleration_gate_161('active',99,99,0,0,true)<>'active' then raise exception 'limite inferior diario';end if;
+ if hive_ops.acceleration_gate_161('active',10,10,3233333,0,true)<>'active' then raise exception 'reserva US$5 inferior';end if;
+ if hive_ops.acceleration_gate_161('active',10,10,3233334,0,true)<>'paused' then raise exception 'reserva US$5 superior';end if;
+ if hive_ops.acceleration_gate_161('active',10,10,1233333,0,false)<>'active' then raise exception 'reserva US$2 inferior';end if;
+ if hive_ops.acceleration_gate_161('active',10,10,1233334,0,false)<>'paused' then raise exception 'reserva US$2 superior';end if;
+ if hive_ops.acceleration_gate_161('active',20,20,0,20,true)<>'paused' then raise exception 'parada 20';end if;
+ if hive_ops.acceleration_gate_161('active',19,19,0,19,true)<>'active' then raise exception '19 perdas';end if;
+ if hive_ops.acceleration_gate_161('pilot',1,1,0,0,true)<>'paused' then raise exception 'pilot unico';end if;
+ if hive_ops.acceleration_gate_161('paused',0,0,0,0,true)<>'paused' then raise exception 'pausa manual';end if;
+end $test$;
