@@ -24,8 +24,9 @@ interface Base {
 }
 
 function systemPrompt(rctx: ResolvedContext | null): string {
+  const priorities = rctx?.priorities ?? (rctx?.audience ? [rctx.audience] : []);
   return [
-    `Voce cria PERSONAS realistas do publico da ${rctx?.brand.name ?? 'marca'}${rctx?.audience ? ` — publico: ${rctx.audience.name}${rctx.audience.definition ? ` (${rctx.audience.definition})` : ''}` : ''}.`,
+    `Voce cria PERSONAS realistas do publico da ${rctx?.brand.name ?? 'marca'}${priorities.length ? ` — públicos prioritários equivalentes: ${priorities.map(a => a.name + (a.definition ? ` (${a.definition})` : '')).join(' | ')}; escolha um público coerente com o pedido` : ''}.`,
     'Uma persona NAO e uma lista de atributos — e uma',
     'PESSOA INTEIRA: com nome, idade, um trabalho concreto, uma historia de vida,',
     'uma rotina, memorias que a marcaram, um jeito de ser.',

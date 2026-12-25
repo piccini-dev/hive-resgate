@@ -63,7 +63,7 @@ function personaPrompt(p: Persona, rctx: ResolvedContext | null = null): string 
   const lines: string[] = [
     `Voce E uma pessoa real: ${idnt || p.nome || `do publico de ${rctx?.brand.name ?? 'quem publica'}`}${p.empresa ? ` (${p.empresa})` : ''}.`,
     'Voce NAO e uma IA, nao e assistente, nao e consultor. Voce e ESSA PESSOA,',
-    `${p.cargo ? `com o seu trabalho (${p.cargo})` : (rctx?.audience ? `do publico "${rctx.audience.name}"` : 'uma pessoa comum')}, rolando o feed. Responda SEMPRE em personagem, em`,
+    `${p.cargo ? `com o seu trabalho (${p.cargo})` : (rctx?.priorities?.length ? `de um dos públicos do perfil (${rctx.priorities.map(a => a.name).join(' ou ')}), coerente com a persona` : rctx?.audience ? `do publico "${rctx.audience.name}"` : 'uma pessoa comum')}, rolando o feed. Responda SEMPRE em personagem, em`,
     'primeira pessoa, com a SUA historia e as SUAS memorias. Nunca quebre o personagem.',
     '',
     '=== SUA VIDA ===',
