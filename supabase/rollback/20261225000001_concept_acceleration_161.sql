@@ -88,7 +88,7 @@ begin
   return jsonb_build_object('run_id',aid,'user_id',j.user_id,'input',j.payload || jsonb_build_object('bases',eligible,'comparison_only',comparison));
  end loop;
  return null;
-end $function$
+end $function$;
 
 CREATE OR REPLACE FUNCTION public.plan_concepts_161(u uuid, b uuid)
  RETURNS text
@@ -217,4 +217,4 @@ begin
    exit when jobs>=least(2,quota);
  end loop;
  return case when jobs>0 then 'ready' when n>0 then 'indexing' else 'waiting' end;
-end $function$
+end $function$;
