@@ -8,7 +8,7 @@
 // A IA propõe; o servidor GARANTE: quantidade, funções = necessidades do plano,
 // editorial válido e canais respeitando exatamente a cadência de cada conta.
 // Entrada: { cycle_id, mode?, idea_id? }   Saída: { success, ideas[] } (não persiste)
-import { brandScope, contextBlock, resolveContext } from '../_shared/context.ts';
+import { brandScope, contextBlock, editorialAudienceTarget, resolveContext } from '../_shared/context.ts';
 import {
   checkRateLimit, errorResponse, getUserGeminiKey, internalUserId, jsonResponse, logUsage, preflight, userIdFromAuth,
 } from '../_shared/security.ts';
@@ -147,16 +147,17 @@ Deno.serve(async (req: Request) => {
     const rctx = await resolveContext(userId, { campaign_id: cycle.campaign_id }).catch(() => null);
     const B = brandScope(rctx);
     const since = new Date(Date.now() - 90 * 86_400_000).toISOString();
-    const [recent, contents, backlog, editorials, arsenal, core, products] = await Promise.all([
+    const [recent, contents, backlog, allEditorials, arsenal, core, products] = await Promise.all([
       fetchRest<Array<{ title: string | null; carousel_text: { quote?: string } | null }>>(`/user_posts?user_id=eq.${userId}&created_at=gte.${since}&select=title,carousel_text&order=created_at.desc&limit=60`),
       fetchRest<Array<{ title: string }>>(`/contents?user_id=eq.${userId}&select=title&order=created_at.desc&limit=40`),
       fetchRest<Array<{ title: string; summary: string | null; strategic_function: string | null }>>(`/ideas?user_id=eq.${userId}&status=eq.backlog&select=title,summary,strategic_function&limit=10`),
-      fetchRest<Array<{ slug: string; name: string; description: string | null; objetivo: string | null; temas: string[] | null }>>(`/bee_editorials?is_active=eq.true&select=slug,name,description,objetivo,temas&order=position.asc${B}`),
+      fetchRest<Array<{ slug: string; name: string; description: string | null; objetivo: string | null; temas: string[] | null; audience?: { scope?: string; audience_id?: string } }>>(`/bee_editorials?is_active=eq.true&select=slug,name,description,objetivo,temas,audience&order=position.asc${B}`),
       fetchRest<Array<{ title: string; summary: string | null; editorial_slug: string | null }>>(`/bee_arsenal?is_active=eq.true&select=title,summary,editorial_slug&order=usage_count.asc,last_used_at.asc.nullsfirst&limit=25${B}`),
       fetchRest<Array<{ produto_real: string; frase_organizadora: string; persona_nome: string | null; voz_como_escreve: string | null }>>(`/genesis_core?select=produto_real,frase_organizadora,persona_nome,voz_como_escreve&limit=1${B}`),
       campaign?.product_id ? fetchRest<Array<{ name: string; promessa: string | null }>>(`/bee_products?id=eq.${campaign.product_id}&select=name,promessa&limit=1`) : Promise.resolve([]),
     ]);
 
+    const editorials = allEditorials.filter(e => e.audience?.scope !== 'exclusive' || editorialAudienceTarget(rctx, e.audience));
     const edSlugs = new Set(editorials.map((e) => e.slug));
     // Memória: TUDO o que já foi dito (inclui histórico importado do Instagram/LinkedIn,
     // que tem a data original e ficava fora da janela de 90 dias por created_at).
@@ -196,7 +197,7 @@ Deno.serve(async (req: Request) => {
       core[0] ? `PROPÓSITO DA MARCA: ${core[0].produto_real} — ${core[0].frase_organizadora}` : '',
       (!rctx || rctx.emitter.kind === 'person') && core[0]?.voz_como_escreve ? `COMO O AUTOR ESCREVE: ${core[0].voz_como_escreve}` : '',
       rctx ? contextBlock(rctx, { short: true }) : '',
-      rctx ? 'As ideias falam com o PÚBLICO PRIORITÁRIO do perfil e cabem nos territórios da frente. Ofertas só quando a intenção da campanha pedir.' : '',
+      rctx ? 'As ideias falam com os públicos prioritários do perfil; quando a editoria tiver público exclusivo, direcionam-se somente a ele. Respeite os territórios da frente. Ofertas só quando a intenção da campanha pedir.' : '',
       ...(cv02Directions.length?[CV02_DIRECTION_GUIDANCE]:[]),
       'Português do Brasil.',
     ].filter(Boolean).join('\n');
@@ -212,7 +213,7 @@ Deno.serve(async (req: Request) => {
       ...needs.map((n) => `- ${n.count}× ${n.function}: ${FN_LABEL[n.function]}`),
       '',
       'EDITORIAIS DISPONÍVEIS (use o slug):',
-      ...editorials.map((e) => `- ${e.slug}: ${e.name}${e.objetivo ? ` — ${e.objetivo}` : e.description ? ` — ${e.description.slice(0, 120)}` : ''}`),
+      ...editorials.map((e) => `- ${e.slug}: ${e.name}${e.objetivo ? ` — ${e.objetivo}` : e.description ? ` — ${e.description.slice(0, 120)}` : ''}${e.audience?.scope === 'exclusive' ? ` · público exclusivo: ${editorialAudienceTarget(rctx, e.audience)?.name}` : ''}`),
       '',
       acjNeeds.length ? `\nMOVIMENTOS RELACIONAIS DO CICLO (ACJ primária), com esta distribuição:\n${acjNeeds.map((n) => `- ${n.count}× ${n.acj} ${acjDef(n.acj)?.name}: ${acjDef(n.acj)?.purpose}`).join('\n')}${acjPlan?.rationale ? `\nPor quê: ${acjPlan.rationale}` : ''}` : '',
       `\nBIBLIOTECA ACJ:\n${acjCatalog()}`,

@@ -57,7 +57,8 @@ export function ProfileDetail() {
       <section className="grid gap-4 rounded-2xl border bg-card p-5 sm:grid-cols-2">
         {row('Quem fala', p.emitter ? `${p.emitter.name} (${p.emitter.kind === 'person' ? 'voz autoral' : 'institucional'})` : null)}
         {row('Frente', p.front?.name)}
-        {row('Público prioritário', p.audience ? `${p.audience.name}${p.audience.status === 'hypothesis' ? ' — hipótese' : ''}` : 'a definir')}
+        {row('Públicos prioritários', p.priorityAudiences?.map(a => a.name + (a.status === 'hypothesis' ? ' — hipótese' : '')).join(' · ') || 'a definir')}
+        {row('Públicos secundários', p.secondaryAudiences?.map(a => a.name).join(' · '))}
         {row('Ofertas no conteúdo', p.cta_policy === 'never' ? 'nunca' : p.cta_policy === 'soft' ? 'menção leve' : 'só quando a intenção pedir')}
         {row('Posicionamento', p.positioning)}
         {row('Expressão', p.expression)}

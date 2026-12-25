@@ -49,7 +49,7 @@ export function consolidateProfile(s: SetupSession, draft: Draft, profileRef: st
   const base = existing.find((i) => i.ref === profileRef);
   const merged: ProposalItem = { ...base, ...(institutional ? { positioning: institutional.positioning, expression: institutional.expression } : {}),
     ref: profileRef, action: 'update', origin: 'declared', name: draft.fronts.find((f) => f.id === profile.front_id)?.name ?? profile.name,
-    emitter_ref: emitterRef, front_ref: profile.front_id, primary_audience_ref: profile.primary_audience_id, status: 'active',
+    emitter_ref: emitterRef, front_ref: profile.front_id, primary_audience_ref: profile.primary_audience_id, secondary_audience_refs: profile.secondary_audience_ids, priority_audience_refs: profile.priority_audience_ids ?? undefined, status: 'active',
     narration_policy: { authorial_emitter_ref: authorial?.id ?? (profile.narration_policy as { authorial_emitter_ref?: string } | undefined)?.authorial_emitter_ref ?? null, authorial_editorial_refs: [] },
     why: 'Um perfil operacional da frente, com voz institucional padrão. A exceção autoral será vinculada às editorias escolhidas.',
     changes: ['Voz institucional como padrão; perfil e identificador preservados.', 'Rascunhos redundantes serão arquivados somente se não possuírem vínculos.'] };

@@ -8,6 +8,7 @@
 // Sem workspace/marca: null (padrões neutros do produto — nunca a identidade da Bee).
 import { svcHeaders } from './gemini.ts';
 import { narrationEmitter } from './setup-contract.ts';
+import { audienceTiers, exclusiveTarget } from './audience-policy.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 // deno-lint-ignore no-explicit-any
@@ -27,6 +28,7 @@ export interface ResolvedContext {
   profile: { narration_policy?: Row; id: string; name: string; version: number; status: string; positioning: string | null; expression: string | null; cta_policy: string; needs_recalibration: string | null };
   emitter: CtxEmitter; front: { id: string; name: string; slug: string; description: string | null; territories: string[] };
   audience: CtxAudience | null; secondary: CtxAudience[];
+  priorities?: CtxAudience[]; editorial_audience?: { id: string; name: string };
   offers: Array<{ id: string; name: string; promessa: string | null }>;
   interlocutor_state: string | null; campaign_id: string | null; intent: string | null;
   fallback: boolean; summary: string; snapshot_id: string | null;
@@ -91,13 +93,14 @@ async function build(userId: string, profileId: string | null, opts: ResolveOpts
 
 // Monta o contexto a partir das partes (vivas, de uma versão congelada ou de um rascunho de sessão).
 export function compose(brand0: Row, profile: Row, emitter: Row, front: Row, auds: Row[], offers: Row[], opts: ResolveOpts, fallback: boolean): ResolvedContext {
-  const audience = (auds.find((a) => a.id === profile.primary_audience_id) ?? null) as CtxAudience | null;
+  const { priority: priorities, secondary } = audienceTiers(profile, auds as CtxAudience[]);
   const ctx: ResolvedContext = {
     workspace_id: brand0.workspace_id, brand: { id: brand0.id, name: brand0.name, essence: brand0.essence },
     profile: { narration_policy: profile.narration_policy ?? {}, id: profile.id, name: profile.name, version: profile.version, status: profile.status, positioning: profile.positioning, expression: profile.expression, cta_policy: profile.cta_policy ?? 'by_intent', needs_recalibration: profile.needs_recalibration ?? null },
     authorial_emitter: profile._authorial_emitter ?? null,
     emitter: emitter as CtxEmitter, front: { id: front.id, name: front.name, slug: front.slug, description: front.description, territories: front.territories ?? [] },
-    audience, secondary: auds.filter((a) => a.id !== profile.primary_audience_id) as CtxAudience[],
+    audience: priorities[0] ?? null, priorities: profile.priority_audience_ids == null ? undefined : priorities,
+    secondary,
     offers: offers.map((o) => ({ id: o.id, name: o.name, promessa: o.promessa ?? null })),
     interlocutor_state: opts.interlocutor_state ?? null, campaign_id: opts.campaign_id ?? null, intent: opts.intent ?? null,
     fallback, summary: '', snapshot_id: null,
@@ -106,8 +109,8 @@ export function compose(brand0: Row, profile: Row, emitter: Row, front: Row, aud
   return ctx;
 }
 
-export function contextSummary(c: Pick<ResolvedContext, 'emitter' | 'front' | 'audience' | 'intent'>): string {
-  return [c.emitter.name, c.front.name, c.audience?.name ?? 'público a definir', c.intent].filter(Boolean).join(' · ');
+export function contextSummary(c: Pick<ResolvedContext, 'emitter' | 'front' | 'audience' | 'intent' | 'priorities'>): string {
+  return [c.emitter.name, c.front.name, c.priorities?.length ? c.priorities.map(a => a.name).join(' + ') : c.audience?.name ?? 'público a definir', c.intent].filter(Boolean).join(' · ');
 }
 
 export async function resolveContext(userId: string, opts: ResolveOpts = {}): Promise<ResolvedContext | null> {
@@ -127,7 +130,28 @@ export async function resolveContext(userId: string, opts: ResolveOpts = {}): Pr
     if (camp?.profile_version && camp.profile_id === profileId) opts = { ...opts, pinned_version: camp.profile_version };
     if (!opts.intent && camp?.intent) opts = { ...opts, intent: String(camp.intent).slice(0, 80) };
   }
-  return build(userId, profileId, opts, false);
+  const ctx = await build(userId, profileId, opts, false);
+  if (ctx && opts.editorial_slug) {
+    const ed = await one<Row>(`/bee_editorials?slug=eq.${encodeURIComponent(opts.editorial_slug)}&brand_id=eq.${ctx.brand.id}&is_active=eq.true&select=audience`);
+    if (ed?.audience?.scope === 'exclusive') focusEditorialAudience(ctx, ed.audience);
+  }
+  return ctx;
+}
+
+// Foco exclusivo só é válido para um público já vinculado ao perfil.
+export function editorialAudienceTarget(ctx: ResolvedContext | null, audience: Row | null | undefined): CtxAudience | null {
+  if (!ctx || audience?.scope !== 'exclusive') return null;
+  return exclusiveTarget(ctx.priorities ?? (ctx.audience ? [ctx.audience] : []), ctx.secondary, audience);
+}
+export function focusEditorialAudience(ctx: ResolvedContext, audience: Row | null | undefined): void {
+  if (audience?.scope !== 'exclusive') return;
+  const target = editorialAudienceTarget(ctx, audience);
+  if (!target) throw new Error('O público exclusivo da editoria não está vinculado ao perfil escolhido.');
+  ctx.audience = target;
+  ctx.priorities = [target];
+  ctx.secondary = [];
+  ctx.editorial_audience = { id: target.id, name: target.name };
+  ctx.summary = contextSummary(ctx);
 }
 
 // Grava o snapshot (composição + versões) e devolve o id.
@@ -138,7 +162,7 @@ export async function saveSnapshot(userId: string, ctx: ResolvedContext): Promis
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({
         user_id: userId, brand_id: ctx.brand.id, profile_id: ctx.profile.id, profile_version: ctx.profile.version,
-        emitter_id: ctx.emitter.id, front_id: ctx.front.id, audience_ids: [ctx.audience?.id, ...ctx.secondary.map((a) => a.id)].filter(Boolean),
+        emitter_id: ctx.emitter.id, front_id: ctx.front.id, audience_ids: [...(ctx.priorities ?? (ctx.audience ? [ctx.audience] : [])).map(a => a.id), ...ctx.secondary.map(a => a.id)],
         interlocutor_state: ctx.interlocutor_state, campaign_id: ctx.campaign_id, fallback: ctx.fallback, summary: ctx.summary, data,
       }),
     });
@@ -210,7 +234,9 @@ export function contextBlock(ctx: ResolvedContext | null, opts: { short?: boolea
     `Marca: ${ctx.brand.name}${ctx.brand.essence ? ` — ${ctx.brand.essence}` : ''}`,
     `Frente: ${ctx.front.name}${ctx.front.description ? ` — ${ctx.front.description}` : ''}`,
     !opts.short && ctx.front.territories.length ? `Territórios da frente: ${ctx.front.territories.join('; ')}.` : '',
-    ctx.audience ? `Público prioritário: ${aud(ctx.audience)}` : 'Público: a definir — escreva para a situação descrita, sem presumir cargo.',
+    ctx.editorial_audience && ctx.audience ? `Público EXCLUSIVO desta editoria: ${aud(ctx.audience)}. Escreva só para este público, independentemente dos demais públicos do perfil.`
+      : ctx.priorities?.length ? `Públicos prioritários (mesma importância, sem hierarquia entre eles): ${ctx.priorities.map(aud).join(' | ')}. A intenção da campanha e a editoria determinam o recorte; não imponha divisão fixa.`
+      : ctx.audience ? `Público prioritário: ${aud(ctx.audience)}` : 'Público: a definir — escreva para a situação descrita, sem presumir cargo.',
     ctx.secondary.length ? `Públicos secundários (só se a peça pedir): ${ctx.secondary.map(aud).join(' | ')}` : '',
     ctx.interlocutor_state ? `Estado do interlocutor (lente opcional, independente do público): ${ctx.interlocutor_state}.` : '',
     ctx.profile.positioning ? `Posicionamento: ${ctx.profile.positioning}` : '',

@@ -21,8 +21,9 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog';
 import { beeApi } from '@/lib/api';
+import { identityApi } from '@/lib/identityApi';
 import { edge } from '@/lib/edge';
-import type { BeeAudience, BeeEditorial, BeeExamplePost } from '@/types';
+import type { Audience, BeeAudience, BeeEditorial, BeeExamplePost } from '@/types';
 import { toast } from 'sonner';
 
 const DEFAULT_SEQUENCE = ['Reconhecimento', 'Desconforto', 'Insight', 'Implicacao'];
@@ -42,10 +43,10 @@ interface FormState {
   color: string;              // cor do card na Agenda (hex)
   is_active: boolean;
   // público-alvo (perfil próprio) — objecoes/gatilhos como texto 1/linha na UI
-  audience: { quem: string; dor: string; desejo: string; objecoes: string; gatilhos: string; linguagem: string };
+  audience: { quem: string; dor: string; desejo: string; objecoes: string; gatilhos: string; linguagem: string; scope: 'inherit' | 'exclusive'; audience_id: string };
 }
 
-const EMPTY_AUDIENCE = { quem: '', dor: '', desejo: '', objecoes: '', gatilhos: '', linguagem: '' };
+const EMPTY_AUDIENCE: FormState['audience'] = { quem: '', dor: '', desejo: '', objecoes: '', gatilhos: '', linguagem: '', scope: 'inherit', audience_id: '' };
 
 const EMPTY: FormState = {
   slug: '',
@@ -85,6 +86,7 @@ export function Editoriais() {
   const aba: Aba = ABAS.includes(raw as Aba) ? (raw as Aba) : 'editoriais';
   const setAba = (v: string) => setParams(v === 'editoriais' ? {} : { aba: v }, { replace: true });
   const [editorials, setEditorials] = useState<BeeEditorial[]>([]);
+  const [audiences, setAudiences] = useState<Audience[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState<FormState>(EMPTY);
@@ -168,7 +170,7 @@ export function Editoriais() {
     }
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); void identityApi.defaultBrandId().then(id => id ? identityApi.state(id) : null).then(st => setAudiences(st?.audiences ?? [])).catch(() => setAudiences([])); }, []);
 
   const nextPosition = useMemo(
     () => editorials.reduce((max, e) => Math.max(max, e.position ?? 0), 0) + 1,
@@ -200,6 +202,7 @@ export function Editoriais() {
       color: ed.color ?? '#F5B301',
       is_active: ed.is_active,
       audience: {
+        scope: a.scope === 'exclusive' ? 'exclusive' : 'inherit', audience_id: a.audience_id ?? '',
         quem: a.quem ?? '', dor: a.dor ?? '', desejo: a.desejo ?? '',
         objecoes: arr2lines(a.objecoes), gatilhos: arr2lines(a.gatilhos), linguagem: a.linguagem ?? '',
       },
@@ -225,14 +228,16 @@ export function Editoriais() {
     // Público-alvo: só grava se ao menos um campo foi preenchido.
     const a = form.audience;
     const audienceFilled = [a.quem, a.dor, a.desejo, a.objecoes, a.gatilhos, a.linguagem].some((v) => v.trim());
-    const audience: BeeAudience = audienceFilled ? {
+    const selectedAudience = audiences.find(x => x.id === a.audience_id && x.status !== 'archived' && (!editing?.front_id || !x.front_id || x.front_id === editing.front_id));
+    if (a.scope === 'exclusive' && !selectedAudience) { toast.error('Selecione um público válido para esta editoria.'); return; }
+    const audience: BeeAudience = { ...(audienceFilled ? {
       quem: a.quem.trim() || undefined,
       dor: a.dor.trim() || undefined,
       desejo: a.desejo.trim() || undefined,
       objecoes: lines2arr(a.objecoes),
       gatilhos: lines2arr(a.gatilhos),
       linguagem: a.linguagem.trim() || undefined,
-    } : {};
+    } : {}), scope: a.scope, audience_id: a.scope === 'exclusive' ? a.audience_id : null };
 
     setSaving(true);
     try {
@@ -255,7 +260,7 @@ export function Editoriais() {
         await beeApi.updateEditorial(editing.id, payload);
       } else {
         // slug so na criacao (travado depois); position no fim da lista.
-        await beeApi.createEditorial({ ...payload, slug, position: nextPosition });
+        await beeApi.createEditorial({ ...payload, slug, position: nextPosition, ...(a.scope === 'exclusive' && selectedAudience ? { brand_id: selectedAudience.brand_id, front_id: selectedAudience.front_id } : {}) });
       }
       toast.success('Editorial salvo');
       setDialogOpen(false);
@@ -420,8 +425,17 @@ export function Editoriais() {
                 </div>
                 <p className="text-[11px] text-muted-foreground">
                   Descreva quem este pilar quer alcançar — ou deixe a IA propor a partir da descrição.
-                  É aditivo ao público identificado/incomodado.
+                  Mantenha os públicos do perfil ou escolha um público exclusivo. O estado do interlocutor continua sendo uma lente independente.
                 </p>
+                <div className="space-y-2">
+                  <Label className="text-xs">Direcionamento de público</Label>
+                  <select aria-label="Direcionamento de público" className="w-full rounded border bg-background p-2 text-xs" value={form.audience.scope} onChange={e => setAudience({ scope: e.target.value === 'exclusive' ? 'exclusive' : 'inherit', audience_id: '' })}>
+                    <option value="inherit">Manter públicos do perfil</option><option value="exclusive">Focar exclusivamente em um público</option>
+                  </select>
+                  {form.audience.scope === 'exclusive' && <select aria-label="Público exclusivo" className="w-full rounded border bg-background p-2 text-xs" value={form.audience.audience_id} onChange={e => setAudience({ audience_id: e.target.value })}>
+                    <option value="">Selecione</option>{audiences.filter(x => x.status !== 'archived' && (!editing?.front_id || !x.front_id || x.front_id === editing.front_id)).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  </select>}
+                </div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label className="text-xs">Quem é</Label>

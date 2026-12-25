@@ -145,7 +145,7 @@ export function SetupSessionPage() {
       )}
       {step === 'profiles' && (
         <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">Cada perfil combina quem fala, a frente e o público prioritário. {s.mode === 'recalibrate' ? 'Só o perfil recalibrado muda; os outros continuam como estão.' : 'Canal não define frente: a mesma conta pode publicar peças de perfis diferentes.'}</p>
+          <p className="text-sm text-muted-foreground">Cada perfil combina quem fala, a frente e os públicos prioritários e secundários. {s.mode === 'recalibrate' ? 'Só o perfil recalibrado muda; os outros continuam como estão.' : 'Canal não define frente: a mesma conta pode publicar peças de perfis diferentes.'}</p>
           <BlockCard block="profiles" proposal={s.proposals.profiles} draft={draft} busy={busy === 'profiles'} {...blockOps('profiles')} />
           {s.proposals.profiles && <InstitutionalProfile s={s} draft={draft} onConsolidate={(profile, emitter) => {
             try { void setBlock('profiles', () => consolidateProfile(s, draft, profile, emitter), 'consolidate').catch((e) => toast.error((e as Error).message)); }

@@ -2,7 +2,7 @@
 // propostas de uma sessão sobrepostas — sem gravar nada. Usado para propor blocos com o que
 // já foi entendido e para CALIBRAR (gerar amostras com o perfil ainda não ativado).
 import { fetchRest } from './gemini.ts';
-import { brandOfUser, compose, type ResolvedContext } from './context.ts';
+import { brandOfUser, compose, focusEditorialAudience, type ResolvedContext } from './context.ts';
 import { narrationEmitter, selectedEditorials, setupRevision, sameRevision, withEditorialNarration } from './setup-contract.ts';
 
 // deno-lint-ignore no-explicit-any
@@ -60,6 +60,7 @@ export function overlay(id: Identity, proposals: Proposals): Identity {
         if (it.front_ref) pick.front_id = it.front_ref;
         if ('primary_audience_ref' in it) pick.primary_audience_id = it.primary_audience_ref;
         if (Array.isArray(it.secondary_audience_refs)) pick.secondary_audience_ids = it.secondary_audience_refs;
+        if (Array.isArray(it.priority_audience_refs)) pick.priority_audience_ids = it.priority_audience_refs;
         if (Array.isArray(it.offers)) pick.offer_ids = id.products.filter((p) => it.offers.includes(p.slug)).map((p) => p.id);
       }
       if (it.action === 'create') out[block].push({ id: it.ref, version: 0, ...pick, _draft: true });
@@ -92,10 +93,14 @@ export async function draftContext(userId: string, sessionId: string, profileRef
   const auds = d.audiences.filter((a) => a.id === p.primary_audience_id || (p.secondary_audience_ids ?? []).includes(a.id));
   const offers = d.products.filter((o) => (p.offer_ids ?? []).includes(o.id));
   const fix = (r: Row) => ({ ...r, id: isUuid(r.id) ? r.id : ZERO });
-  const prof = { ...fix(p), primary_audience_id: isUuid(p.primary_audience_id) ? p.primary_audience_id : (p.primary_audience_id ? ZERO : null), name: `${p.name} (rascunho)` };
+  const draftAudienceId = (id: string) => isUuid(id) ? id : `00000000-0000-0000-0000-${String(d.audiences.findIndex(a => a.id === id) + 1).padStart(12, '0')}`;
+  const prof = { ...fix(p), secondary_audience_ids: (p.secondary_audience_ids ?? []).map(draftAudienceId), priority_audience_ids: Array.isArray(p.priority_audience_ids) ? p.priority_audience_ids.map(draftAudienceId) : undefined, primary_audience_id: p.primary_audience_id ? draftAudienceId(p.primary_audience_id) : null, name: `${p.name} (rascunho)` };
   const ctx = compose({ ...brand, essence: d.brand.essence }, prof, fix({ first_person: e.kind !== 'institutional', facts_status: 'to_confirm', ...e }), fix({ territories: [], ...f }),
-    auds.map((a) => ({ situations: [], needs: [], ...a, id: a.id === p.primary_audience_id ? prof.primary_audience_id : (isUuid(a.id) ? a.id : ZERO) })), offers, {}, false);
-  if (options && editorial) ctx.calibration = { editorial, revision: setupRevision(s) };
+    auds.map((a) => ({ situations: [], needs: [], ...a, id: draftAudienceId(a.id) })), offers, {}, false);
+  if (options && editorial) {
+    if (editorial.audience?.scope === 'exclusive') focusEditorialAudience(ctx, { ...editorial.audience, audience_id: draftAudienceId(editorial.audience.audience_id) });
+    ctx.calibration = { editorial, revision: setupRevision(s) };
+  }
   ctx.summary = `Calibração · ${ctx.summary}`;
   return ctx;
 }
