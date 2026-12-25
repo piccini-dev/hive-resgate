@@ -125,9 +125,12 @@ test.describe('F17 · Minha identidade', () => {
     await expect(itemA).toContainText('Posicionamento A editado à mão');
     const itemC = page.getByTestId('block-profiles').getByTestId('proposal-item').filter({ hasText: 'Frente C · Autora · C' });
     await itemC.getByTestId('item-edit').click();
-    await itemC.getByLabel('Prioridade de Público C2', { exact: true }).selectOption('priority');
-    await itemC.getByLabel('Prioridade de Público C3', { exact: true }).selectOption('secondary');
-    await itemC.getByTestId('item-save').click();
+    // O nome do cartão vira um input durante a edição; selecione pelo editor aberto.
+    const profileEditor = page.getByTestId('block-profiles').getByTestId('item-editor');
+    await expect(profileEditor.getByLabel('Prioridade de Público C2', { exact: true })).toBeVisible();
+    await profileEditor.getByLabel('Prioridade de Público C2', { exact: true }).selectOption('priority');
+    await profileEditor.getByLabel('Prioridade de Público C3', { exact: true }).selectOption('secondary');
+    await profileEditor.getByTestId('item-save').click();
     await expect(itemC.getByTestId('profile-composition')).toHaveText('Autora Teste · Frente C · Público C + Público C2');
     await expect(itemC).toContainText('Públicos secundários: Público C3');
     await page.getByTestId('accept-profiles').click();
@@ -138,9 +141,11 @@ test.describe('F17 · Minha identidade', () => {
     await page.getByTestId('propose-editorials').click();
     const itemEd = page.getByTestId('block-editorials').getByTestId('proposal-item').filter({ hasText: `Decisões ${b.tag}` });
     await itemEd.getByTestId('item-edit').click();
-    await itemEd.getByLabel('Direcionamento de público').selectOption('exclusive');
-    await itemEd.getByLabel('Público exclusivo').selectOption('new:audc2');
-    await itemEd.getByTestId('item-save').click();
+    const editorialEditor = page.getByTestId('block-editorials').getByTestId('item-editor');
+    await expect(editorialEditor.getByLabel('Direcionamento de público')).toBeVisible();
+    await editorialEditor.getByLabel('Direcionamento de público').selectOption('exclusive');
+    await editorialEditor.getByLabel('Público exclusivo').selectOption('new:audc2');
+    await editorialEditor.getByTestId('item-save').click();
     await expect(itemEd).toContainText('Exclusivo: Público C2');
     await page.getByTestId('accept-editorials').click();
     await expect(page.getByTestId('block-editorials').getByTestId('block-accepted')).toBeVisible();
