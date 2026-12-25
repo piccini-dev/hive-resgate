@@ -48,7 +48,7 @@ async function rpcRest<T>(fn: string, args: object): Promise<T> {
 }
 
 // ---- Types ----
-interface BeeAudience { quem?: string; dor?: string; desejo?: string; objecoes?: string[]; gatilhos?: string[]; linguagem?: string }
+interface BeeAudience { scope?: 'inherit' | 'exclusive'; audience_id?: string | null; quem?: string; dor?: string; desejo?: string; objecoes?: string[]; gatilhos?: string[]; linguagem?: string }
 interface BeeEditorial { slug: string; name: string; description: string; frequency_hint: string; structure_template: string; emotional_sequence: string[]; objetivo?: string; tom?: string; fazer?: string[]; evitar?: string[]; temas?: string[]; audience?: BeeAudience }
 interface BeeArsenal { id?: string; title: string; summary: string; details: string | null; type: string }
 interface BeeExamplePost { id?: string; editorial_slug: string; image_quote: string; caption: string; why_good: string; headline_type: string; analogy: string }
@@ -77,7 +77,7 @@ export interface BeeContextInput {
 export async function loadBeeContext(input: BeeContextInput, userId: string) {
   // Mesmo contexto da criação: o snapshot da peça (ou perfil/padrão visível).
   const rctx: ResolvedContext | null = await resolveContext(userId, {
-    snapshot_id: input.context_snapshot_id, post_id: input.post_id, profile_id: input.profile_id,
+    snapshot_id: input.context_snapshot_id, post_id: input.post_id, profile_id: input.profile_id, editorial_slug: input.editorial_slug,
     interlocutor_state: input.target_avatar && input.target_avatar !== 'ambos' ? input.target_avatar : null,
   }).catch(() => null);
   const B = brandScope(rctx);
@@ -239,7 +239,8 @@ export function renderBrain(ctx: BeeContext, ragContext: string): string {
     if (ed.fazer?.length) L.push(`SEMPRE faz: ${ed.fazer.map((x) => `• ${x}`).join(' ')}`);
     if (ed.evitar?.length) L.push(`NUNCA faz: ${ed.evitar.map((x) => `• ${x}`).join(' ')}`);
     const a = ed.audience;
-    if (a && (a.quem || a.dor || a.desejo)) {
+    if (ctx.rctx?.editorial_audience) L.push('O foco exclusivo do público no contexto prevalece sobre qualquer descrição editorial genérica.');
+    if (a && a.scope !== 'exclusive' && (a.quem || a.dor || a.desejo)) {
       L.push('--- Público-alvo do editorial ---');
       if (a.quem) L.push(`Quem: ${a.quem}`);
       if (a.dor) L.push(`Dor: ${a.dor}`);

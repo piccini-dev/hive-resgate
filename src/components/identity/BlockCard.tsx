@@ -14,7 +14,7 @@ export const BLOCK_LABELS: Record<SetupBlock, { title: string; hint: string }> =
   emitters: { title: 'Quem fala', hint: 'Pessoas e voz institucional, com autoria e lugar de fala.' },
   fronts: { title: 'Frentes de atuação', hint: 'Linhas duradouras de trabalho — não são canais nem campanhas.' },
   audiences: { title: 'Públicos', hint: 'Pessoas, papéis e situações. O estado do interlocutor é uma lente à parte.' },
-  profiles: { title: 'Perfis de comunicação', hint: 'Quem fala · frente · público prioritário · posicionamento · expressão.' },
+  profiles: { title: 'Perfis de comunicação', hint: 'Quem fala · frente · públicos prioritários e secundários · posicionamento · expressão.' },
   editorials: { title: 'Editorias', hint: 'Territórios com propósito, perguntas, material e exemplo — para revisão.' },
 };
 export const ORIGIN_LABELS: Record<Origin, { label: string; cls: string }> = {
@@ -45,7 +45,7 @@ const F: Record<Exclude<SetupBlock, 'brand'>, Field[]> = {
   ],
   profiles: [
     { key: 'name', label: 'Nome', type: 'text' }, { key: 'emitter_ref', label: 'Quem fala', type: 'ref', ref: 'emitters' },
-    { key: 'front_ref', label: 'Frente', type: 'ref', ref: 'fronts' }, { key: 'primary_audience_ref', label: 'Público prioritário', type: 'ref', ref: 'audiences', optional: true },
+    { key: 'front_ref', label: 'Frente', type: 'ref', ref: 'fronts' },
     { key: 'positioning', label: 'Posicionamento', type: 'textarea' }, { key: 'expression', label: 'Expressão', type: 'textarea' },
     { key: 'cta_policy', label: 'Ofertas no conteúdo', type: 'select', options: [['by_intent', 'Só quando a intenção pedir'], ['soft', 'Menção leve'], ['never', 'Nunca']] },
     { key: 'status', label: 'Estado ao ativar', type: 'select', options: [['active', 'Ativo para produção'], ['draft', 'Rascunho']] },
@@ -184,6 +184,16 @@ export function OriginTag({ o }: { o: Origin }) {
   return <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${x.cls}`} data-testid="origin-tag">{x.label}</span>;
 }
 
+// O campo legado guarda os vínculos de todos os públicos; a lista explícita classifica a prioridade.
+function audienceSelection(item: Record<string, unknown>, draft: Draft): { priority: string[]; secondary: string[] } {
+  const p = draft.profiles.find(x => x.id === item.ref);
+  const main = 'primary_audience_ref' in item ? item.primary_audience_ref : p?.primary_audience_id;
+  const rest = Array.isArray(item.secondary_audience_refs) ? item.secondary_audience_refs as string[] : (p?.secondary_audience_ids as string[] | undefined) ?? [];
+  const linked = [...new Set([typeof main === 'string' ? main : '', ...rest].filter(Boolean))];
+  const explicit = Array.isArray(item.priority_audience_refs) ? item.priority_audience_refs as string[] : p?.priority_audience_ids as string[] | null | undefined;
+  const priority = (explicit ?? (typeof main === 'string' && main ? [main] : [])).filter(id => linked.includes(id));
+  return { priority, secondary: linked.filter(id => !priority.includes(id)) };
+}
 function ItemSummary({ block, item, draft }: { block: Exclude<SetupBlock, 'brand'>; item: ProposalItem; draft: Draft }) {
   const s = (k: string) => (item[k] == null ? '' : String(item[k]));
   const list = (k: string) => (Array.isArray(item[k]) ? (item[k] as string[]) : []);
@@ -193,16 +203,31 @@ function ItemSummary({ block, item, draft }: { block: Exclude<SetupBlock, 'brand
   if (block === 'audiences') return <div className="space-y-0.5">{line('Frente', item.front_ref ? nameOf(draft, 'fronts', s('front_ref')) : '')}{line('Quem são', s('definition'))}{line('Situações', list('situations').join(' · '))}{line('Situação', s('status') === 'active' ? 'definido' : s('status') ? 'hipótese a validar' : '')}</div>;
   if (block === 'profiles') return (
     <div className="space-y-0.5">
-      <p className="text-xs" data-testid="profile-composition">{[nameOf(draft, 'emitters', s('emitter_ref')), nameOf(draft, 'fronts', s('front_ref')), item.primary_audience_ref ? nameOf(draft, 'audiences', s('primary_audience_ref')) : 'público a definir'].join(' · ')}</p>
+      <p className="text-xs" data-testid="profile-composition">{[nameOf(draft, 'emitters', s('emitter_ref')), nameOf(draft, 'fronts', s('front_ref')), audienceSelection(item, draft).priority.map(id => nameOf(draft, 'audiences', id)).join(' + ') || 'público prioritário a definir'].join(' · ')}</p>
+      {line('Públicos secundários', audienceSelection(item, draft).secondary.map(id => nameOf(draft, 'audiences', id)).join(' · '))}
       {line('Posicionamento', s('positioning'))}{line('Expressão', s('expression'))}{line('Falta decidir', s('needs_recalibration'))}
       {line('Ao ativar', s('status') === 'draft' ? 'fica em rascunho' : s('status') === 'active' ? 'ativo para produção' : '')}
     </div>
   );
-  return <div className="space-y-0.5">{line('Propósito', s('objetivo'))}{line('Território', s('territorio'))}{line('Frente', item.front_ref ? nameOf(draft, 'fronts', s('front_ref')) : 'todas')}{line('Perguntas', list('perguntas').join(' · '))}{line('Exemplo', s('exemplo'))}</div>;
+  return <div className="space-y-0.5">{line('Propósito', s('objetivo'))}{line('Território', s('territorio'))}{line('Frente', item.front_ref ? nameOf(draft, 'fronts', s('front_ref')) : 'todas')}{line('Perguntas', list('perguntas').join(' · '))}{line('Exemplo', s('exemplo'))}{line('Público', (item.audience as { scope?: string; audience_id?: string } | undefined)?.scope === 'exclusive' ? `Exclusivo: ${nameOf(draft, 'audiences', (item.audience as { audience_id?: string }).audience_id)}` : 'Manter públicos do perfil')}</div>;
 }
 
 function ItemEditor({ block, item, draft, onSave, onCancel }: { block: Exclude<SetupBlock, 'brand'>; item: ProposalItem; draft: Draft; onSave: (patch: Record<string, unknown>) => void; onCancel: () => void }) {
   const [v, setV] = useState<Record<string, unknown>>(() => ({ ...item }));
+  const [tiers, setTiers] = useState(() => audienceSelection(item, draft));
+  const [tiersEdited, setTiersEdited] = useState(false);
+  const [editorialAudience, setEditorialAudience] = useState<Record<string, unknown>>(() => ({ ...((item.audience ?? draft.editorials.find(x => x.id === item.ref)?.audience ?? {}) as Record<string, unknown>) }));
+  const [editorialEdited, setEditorialEdited] = useState(false);
+  const audienceOptions = draft.audiences.filter(a => a.status !== 'archived' && (!v.front_ref || !a.front_id || a.front_id === v.front_ref || tiers.priority.includes(a.id) || tiers.secondary.includes(a.id)));
+  const savePatch = () => {
+    const patch = Object.fromEntries(F[block].filter(f => v[f.key] !== undefined && (v[f.key] !== null || f.type === 'ref')).map(f => [f.key, v[f.key]]));
+    if (block === 'profiles' && tiersEdited) {
+      const [first, ...otherPriority] = tiers.priority;
+      return { ...patch, primary_audience_ref: first ?? null, secondary_audience_refs: [...otherPriority, ...tiers.secondary], priority_audience_refs: tiers.priority };
+    }
+    if (block === 'editorials' && editorialEdited) return { ...patch, audience: editorialAudience };
+    return patch;
+  };
   return (
     <div className="space-y-2" data-testid="item-editor">
       {F[block].map((f) => (
@@ -225,8 +250,23 @@ function ItemEditor({ block, item, draft, onSave, onCancel }: { block: Exclude<S
           )}
         </label>
       ))}
+      {block === 'profiles' && <fieldset className="space-y-2 rounded-md border p-3">
+        <legend className="text-xs font-medium">Públicos do perfil</legend>
+        <p className="text-xs text-muted-foreground">Selecione quantos forem necessários; todos os prioritários têm a mesma importância.</p>
+        {audienceOptions.map(a => <label key={a.id} className="flex items-center justify-between gap-2 text-xs"><span>{a.name}</span><select aria-label={`Prioridade de ${a.name}`} className="rounded border bg-background p-1" value={tiers.priority.includes(a.id) ? 'priority' : tiers.secondary.includes(a.id) ? 'secondary' : 'none'} onChange={e => {
+          const mode = e.target.value; setTiersEdited(true);
+          setTiers(prev => ({ priority: [...prev.priority.filter(x => x !== a.id), ...(mode === 'priority' ? [a.id] : [])], secondary: [...prev.secondary.filter(x => x !== a.id), ...(mode === 'secondary' ? [a.id] : [])] }));
+        }}><option value="none">Não vinculado</option><option value="priority">Prioritário</option><option value="secondary">Secundário</option></select></label>)}
+      </fieldset>}
+      {block === 'editorials' && <fieldset className="space-y-2 rounded-md border p-3">
+        <legend className="text-xs font-medium">Direcionamento de público</legend>
+        <select aria-label="Direcionamento de público" className="w-full rounded border bg-background p-2 text-xs" value={editorialAudience.scope === 'exclusive' ? 'exclusive' : 'inherit'} onChange={e => { setEditorialEdited(true); setEditorialAudience(prev => ({ ...prev, scope: e.target.value, audience_id: null })); }}>
+          <option value="inherit">Manter públicos do perfil</option><option value="exclusive">Focar exclusivamente em um público</option>
+        </select>
+        {editorialAudience.scope === 'exclusive' && <select aria-label="Público exclusivo" className="w-full rounded border bg-background p-2 text-xs" value={String(editorialAudience.audience_id ?? '')} onChange={e => { setEditorialEdited(true); setEditorialAudience(prev => ({ ...prev, audience_id: e.target.value })); }}><option value="">Selecione</option>{audienceOptions.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+      </fieldset>}
       <div className="flex gap-2">
-        <Button size="sm" variant="accent" onClick={() => onSave(Object.fromEntries(F[block].filter((f) => v[f.key] !== undefined && (v[f.key] !== null || f.type === 'ref')).map((f) => [f.key, v[f.key]])))} disabled={!String(v.name ?? '').trim()} data-testid="item-save">Salvar</Button>
+        <Button size="sm" variant="accent" onClick={() => onSave(savePatch())} disabled={!String(v.name ?? '').trim() || (block === 'editorials' && editorialAudience.scope === 'exclusive' && !editorialAudience.audience_id)} data-testid="item-save">Salvar</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancelar</Button>
       </div>
     </div>

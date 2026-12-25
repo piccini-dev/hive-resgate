@@ -48,6 +48,8 @@ test.describe('F17 · Minha identidade', () => {
       audiences: { summary: 'A1 ganha definição.', hypotheses: ['Núcleo de A1 ainda a validar'], items: [
         { ref: b.audA1, action: 'update', origin: 'declared', name: 'Público A1', definition: 'Quem lidera mudanças pequenas', changes: ['definição: Quem aprende → Quem lidera mudanças pequenas'] },
         { ref: 'new:audc', action: 'create', origin: 'hypothesis', front_ref: 'new:c', name: 'Público C', definition: 'Quem quer mentoria', status: 'hypothesis' },
+        { ref: 'new:audc2', action: 'create', origin: 'declared', front_ref: 'new:c', name: 'Público C2', definition: 'Quem transforma', status: 'active' },
+        { ref: 'new:audc3', action: 'create', origin: 'declared', front_ref: 'new:c', name: 'Público C3', definition: 'Outros interessados', status: 'active' },
       ] },
       profiles: { summary: 'Perfil novo para a frente C.', items: [
         { ref: b.profileA, action: 'update', origin: 'declared', name: 'Frente A · Autora · A1', positioning: 'Posicionamento A revisado' },
@@ -121,13 +123,25 @@ test.describe('F17 · Minha identidade', () => {
     await page.getByLabel('Posicionamento').fill('Posicionamento A editado à mão');
     await page.getByTestId('item-save').click();
     await expect(itemA).toContainText('Posicionamento A editado à mão');
-    await expect(page.getByTestId('block-profiles').getByTestId('proposal-item').filter({ hasText: 'Frente C · Autora · C' }).getByTestId('profile-composition')).toHaveText('Autora Teste · Frente C · Público C');
+    const itemC = page.getByTestId('block-profiles').getByTestId('proposal-item').filter({ hasText: 'Frente C · Autora · C' });
+    await itemC.getByTestId('item-edit').click();
+    await itemC.getByLabel('Prioridade de Público C2', { exact: true }).selectOption('priority');
+    await itemC.getByLabel('Prioridade de Público C3', { exact: true }).selectOption('secondary');
+    await itemC.getByTestId('item-save').click();
+    await expect(itemC.getByTestId('profile-composition')).toHaveText('Autora Teste · Frente C · Público C + Público C2');
+    await expect(itemC).toContainText('Públicos secundários: Público C3');
     await page.getByTestId('accept-profiles').click();
     await expect(page.getByTestId('block-profiles').getByTestId('block-accepted')).toBeVisible();
     await nextTo(page, 'editorials');
 
     // 7. editorias
     await page.getByTestId('propose-editorials').click();
+    const itemEd = page.getByTestId('block-editorials').getByTestId('proposal-item').filter({ hasText: `Decisões ${b.tag}` });
+    await itemEd.getByTestId('item-edit').click();
+    await itemEd.getByLabel('Direcionamento de público').selectOption('exclusive');
+    await itemEd.getByLabel('Público exclusivo').selectOption('new:audc2');
+    await itemEd.getByTestId('item-save').click();
+    await expect(itemEd).toContainText('Exclusivo: Público C2');
     await page.getByTestId('accept-editorials').click();
     await expect(page.getByTestId('block-editorials').getByTestId('block-accepted')).toBeVisible();
     await nextTo(page, 'calibration');
@@ -181,6 +195,10 @@ test.describe('F17 · Minha identidade', () => {
     const [pc] = await sql<{ id: string; status: string; version: number; front: string; aud: string }>(`select p.id, p.status, p.version, f.name front, a.name aud from communication_profiles p
       join business_fronts f on f.id=p.front_id join audiences a on a.id=p.primary_audience_id where p.brand_id='${b.brandId}' and p.name='Frente C · Autora · C'`);
     expect(pc).toMatchObject({ status: 'active', version: 1, front: 'Frente C', aud: 'Público C' });
+    const [tiers] = await sql<{ priority: string[]; linked: string[] }>(`select array(select a.name from audiences a where a.id=any(p.priority_audience_ids) order by a.name) priority, array(select a.name from audiences a where a.id=any(p.secondary_audience_ids) order by a.name) linked from communication_profiles p where p.id='${pc.id}'`);
+    expect(tiers).toEqual({ priority: ['Público C', 'Público C2'], linked: ['Público C2', 'Público C3'] });
+    const [focus] = await sql<{ scope: string; name: string }>(`select e.audience->>'scope' scope, a.name from bee_editorials e join audiences a on a.id=(e.audience->>'audience_id')::uuid where e.name='Decisões ${b.tag}'`);
+    expect(focus).toEqual({ scope: 'exclusive', name: 'Público C2' });
     const [a1] = await sql<{ definition: string }>(`select definition from audiences where id='${b.audA1}'`);
     expect(a1.definition).toBe('Quem lidera mudanças pequenas');
     const [ed] = await sql<{ curation_status: string; front: string; brand_id: string }>(`select e.curation_status, f.name front, e.brand_id from bee_editorials e join business_fronts f on f.id=e.front_id where e.name='Decisões ${b.tag}'`);

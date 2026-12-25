@@ -4,7 +4,7 @@ export interface Emitter { id: string; brand_id: string; kind: 'person' | 'insti
 export interface BusinessFront { id: string; brand_id: string; name: string; slug: string; description: string | null; territories: string[]; offer_ids: string[]; status: string }
 export interface Audience { id: string; brand_id: string; front_id: string | null; name: string; definition: string | null; situations: string[]; needs: string[]; language_notes: string | null; roles: Record<string, string>; status: 'hypothesis' | 'draft' | 'active' | 'archived'; notes: string | null }
 export interface CommunicationProfile {
-  id: string; brand_id: string; emitter_id: string; front_id: string; primary_audience_id: string | null; secondary_audience_ids: string[];
+  id: string; brand_id: string; emitter_id: string; front_id: string; primary_audience_id: string | null; secondary_audience_ids: string[]; priority_audience_ids?: string[] | null;
   name: string; positioning: string | null; expression: string | null; cta_policy: 'by_intent' | 'never' | 'soft'; offer_ids: string[];
   status: 'draft' | 'active' | 'archived'; version: number; is_default: boolean; needs_recalibration: string | null;
   narration_policy?: { authorial_emitter_ref?: string | null; authorial_editorial_refs?: string[]; editorial_refs?: string[] };

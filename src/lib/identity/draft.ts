@@ -19,7 +19,7 @@ export function draftOf(st: IdentityState, s: SetupSession): Draft {
     if (!live(p)) continue;
     for (const it of p!.items ?? []) {
       const fields: Record<string, unknown> = { ...it };
-      if (block === 'profiles') Object.assign(fields, { emitter_id: it.emitter_ref, front_id: it.front_ref, primary_audience_id: it.primary_audience_ref, secondary_audience_ids: it.secondary_audience_refs });
+      if (block === 'profiles') Object.assign(fields, { emitter_id: it.emitter_ref, front_id: it.front_ref, primary_audience_id: it.primary_audience_ref, secondary_audience_ids: it.secondary_audience_refs, priority_audience_ids: it.priority_audience_refs });
       if (block === 'audiences' || block === 'editorials') fields.front_id = it.front_ref;
       if (it.action === 'create') base[block].push({ ...fields, id: it.ref, name: String(it.name ?? 'Novo'), draft: true });
       else if (it.action === 'update') base[block] = base[block].map((r) => (r.id === it.ref ? { ...r, ...stripUndef(fields), id: r.id, changed: true } : r));

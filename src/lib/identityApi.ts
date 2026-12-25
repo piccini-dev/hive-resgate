@@ -2,12 +2,13 @@
 // Fase 3: sessões do percurso "Minha identidade" (propostas em rascunho → ativação explícita).
 import { db } from '@/lib/db';
 import { edge } from '@/lib/edge';
+import { audienceTiers } from '../../supabase/functions/_shared/audience-policy';
 import type {
   Audience, BeeEditorial, Brand, BusinessFront, CommunicationProfile, ContextSnapshot, Emitter, ProfileVersion,
   SetupBlock, SetupMode, SetupQuestion, SetupSession, SetupTarget, BlockProposal,
 } from '@/types';
 
-export interface ProfileView extends CommunicationProfile { emitter?: Emitter; front?: BusinessFront; audience?: Audience | null }
+export interface ProfileView extends CommunicationProfile { emitter?: Emitter; front?: BusinessFront; audience?: Audience | null; priorityAudiences?: Audience[]; secondaryAudiences?: Audience[] }
 export interface Product { id: string; slug: string; name: string }
 export interface Genesis { pergunta_fundadora: string | null; produto_real: string | null; frase_organizadora: string | null; missao: string | null; persona_nome: string | null; voz_como_escreve: string | null }
 export interface IdentityState {
@@ -16,6 +17,10 @@ export interface IdentityState {
 }
 
 let _brands: Brand[] | null = null;
+const linkedAudiences = (p: CommunicationProfile, audiences: Audience[]) => {
+  const { priority, secondary } = audienceTiers(p, audiences);
+  return { priorityAudiences: priority, secondaryAudiences: secondary };
+};
 
 export const identityApi = {
   async brands(): Promise<Brand[]> {
@@ -34,7 +39,7 @@ export const identityApi = {
     ]);
     return profiles.map((p) => ({
       ...p, emitter: emitters.find((e) => e.id === p.emitter_id), front: fronts.find((x) => x.id === p.front_id),
-      audience: audiences.find((a) => a.id === p.primary_audience_id) ?? null,
+      ...linkedAudiences(p, audiences), audience: audiences.find((a) => a.id === p.primary_audience_id) ?? null,
     }));
   },
   async snapshot(id: string): Promise<ContextSnapshot | null> {
@@ -60,7 +65,7 @@ export const identityApi = {
     if (!brand) throw new Error('Marca não encontrada.');
     return {
       brand, genesis, emitters, fronts, audiences, products, editorials, directives: directives.length, knowledge: knowledge.length, sessions,
-      profiles: profiles.map((p) => ({ ...p, emitter: emitters.find((e) => e.id === p.emitter_id), front: fronts.find((x) => x.id === p.front_id), audience: audiences.find((a) => a.id === p.primary_audience_id) ?? null })),
+      profiles: profiles.map((p) => ({ ...p, emitter: emitters.find((e) => e.id === p.emitter_id), front: fronts.find((x) => x.id === p.front_id), ...linkedAudiences(p, audiences), audience: audiences.find((a) => a.id === p.primary_audience_id) ?? null })),
     };
   },
 
@@ -109,7 +114,7 @@ export const identityApi = {
 
 // "Quem fala · Frente · Público" de um perfil.
 export const profileSummary = (p?: ProfileView | null) =>
-  p ? [p.emitter?.name, p.front?.name, p.audience?.name ?? 'público a definir'].filter(Boolean).join(' · ') : '';
+  p ? [p.emitter?.name, p.front?.name, p.priorityAudiences?.length ? p.priorityAudiences.map(a => a.name).join(' + ') : p.secondaryAudiences?.length ? p.secondaryAudiences.map(a => a.name).join(' + ') : p.audience?.name ?? 'público a definir'].filter(Boolean).join(' · ') : '';
 
 // Blocos que a sessão revisa, conforme o modo e os alvos (o que não foi escolhido fica preservado).
 export { blocksFor } from './identity/setup-flow';

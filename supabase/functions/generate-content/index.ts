@@ -187,7 +187,7 @@ async function rpcRest<T>(fn: string, args: object): Promise<T> {
   return await res.json();
 }
 
-interface BeeAudience { quem?: string; dor?: string; desejo?: string; objecoes?: string[]; gatilhos?: string[]; linguagem?: string }
+interface BeeAudience { scope?: 'inherit' | 'exclusive'; audience_id?: string | null; quem?: string; dor?: string; desejo?: string; objecoes?: string[]; gatilhos?: string[]; linguagem?: string }
 interface BeeEditorial { slug: string; name: string; description: string; frequency_hint: string; structure_template: string; emotional_sequence: string[]; objetivo?: string; tom?: string; fazer?: string[]; evitar?: string[]; temas?: string[]; audience?: BeeAudience }
 interface BeeArsenal { id?: string; title: string; summary: string; details: string | null; type: string }
 interface BeeExamplePost { id?: string; editorial_slug: string; image_quote: string; caption: string; why_good: string; headline_type: string; analogy: string }
@@ -632,7 +632,8 @@ function buildSystemPrompt(
 
     // Publico-alvo PROPRIO deste editorial (aditivo ao avatar identificado/incomodado)
     const a = ed.audience;
-    if (a && (a.quem || a.dor || a.desejo)) {
+    if (rc?.editorial_audience) lines.push('O foco exclusivo do público no contexto prevalece sobre qualquer descrição editorial genérica.');
+    if (a && a.scope !== 'exclusive' && (a.quem || a.dor || a.desejo)) {
       lines.push('--- PUBLICO-ALVO DESTE EDITORIAL ---');
       if (a.quem) lines.push(`Quem: ${a.quem}`);
       if (a.dor) lines.push(`Dor: ${a.dor}`);

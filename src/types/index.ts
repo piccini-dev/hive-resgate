@@ -371,6 +371,8 @@ export interface YoutubeMeta {
 // ---------------------------------------------------------------------------
 // Público-alvo próprio de um editorial (perfil rico, aditivo ao avatar global).
 export interface BeeAudience {
+  scope?: 'inherit' | 'exclusive';
+  audience_id?: string | null;
   quem?: string;
   dor?: string;
   desejo?: string;
@@ -381,6 +383,8 @@ export interface BeeAudience {
 
 export interface BeeEditorial {
   id: string;
+  brand_id?: string | null;
+  front_id?: string | null;
   slug: string;
   name: string;
   description?: string;
