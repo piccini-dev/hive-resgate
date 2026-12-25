@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareAuthorial} from '../supabase/functions/_shared/authorial.ts';
+const input={identity:'Marca fictícia',profile:'teste',sources:[{id:'s1',document_id:'doc',title:'Origem fictícia',summary:'Resumo fictício',kind:'conceito',excerpt:'Disciplina deliberada e responsabilidade consciente estabelecem a confiança nas relações.'}],bases:[{id:'b1',title:'Base fictícia',thesis:'A disciplina deliberada estabelece confiança e responsabilidade consciente nas relações.'}]};
+const p=prepareAuthorial(input)!;
+const link={voice:'author',action:'link',target:'B1',conflict:false,ids:['S1'],distinction:'A disciplina deliberada estabelece confiança nas relações mediante responsabilidade consciente, compromisso contínuo e consistência cotidiana.',support:'A disciplina deliberada estabelece confiança e responsabilidade consciente nas relações.'};
+test('liga somente com suporte literal e ponte semântica',()=>assert.equal(p.classify(link).state,'proposed'));
+test('diagnostica distinção curta',()=>assert.equal(p.classify({...link,distinction:'curta'}).reason,'distinction_length'));
+test('diagnostica título curto',()=>assert.equal(p.classify({...link,action:'create',target:null,title:'curto',thesis:'x'.repeat(350)}).reason,'title_length'));
+test('diagnostica tese curta',()=>assert.equal(p.classify({...link,action:'create',target:null,title:'Uma tese fictícia válida',thesis:'curta'}).reason,'thesis_length'));
+test('não aceita fonte desconhecida',()=>assert.equal(p.classify({...link,ids:['S2']}).reason,'source_ids'));
+test('não aceita atribuição ambígua',()=>assert.equal(p.classify({...link,voice:'unknown'}).state,'waiting'));
+test('não aceita suporte inventado',()=>assert.equal(p.classify({...link,support:'Este suporte não pertence à base fictícia de teste.'}).reason,'invalid_target'));
+test('não promove abstenção',()=>assert.equal(p.classify({action:'none'}).state,'none'));
+test('conflito impede vínculo',()=>assert.equal(p.classify({...link,conflict:true}).state,'rejected'));
