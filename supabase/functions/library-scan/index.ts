@@ -5,6 +5,7 @@
 import { checkRateLimit, errorResponse, getUserGeminiKey, internalUserId, isServiceCall, jsonResponse, logUsage, preflight, userIdFromAuth } from '../_shared/security.ts';
 import { callGeminiJson, parseJsonLoose, svcHeaders } from '../_shared/gemini.ts';
 import { SCAN_BATCH, parseDiscoveries, scanPrompt } from '../_shared/discovery.ts';
+import { prepareAuthorial } from '../_shared/authorial.ts';
 import { prepareOpportunity, processOpportunity, TERRITORY_MAX_OUTPUT, type TerritoryInput } from '../_shared/territory.ts';
 
 // deno-lint-ignore no-explicit-any
@@ -112,7 +113,7 @@ async function synthesisTick(): Promise<number> {
     method:'POST',body:JSON.stringify({p_run:claim.run_id,p_state:state,p_model:model,p_input:inputTokens,p_output:outputTokens,p_proposal:proposal})
   });
   try {
-    const prompt=prepareOpportunity(claim.input);
+    const prompt=('authorial' in claim.input && claim.input.authorial===true) ? prepareAuthorial(claim.input) : prepareOpportunity(claim.input);
     const [setting]=await rest<Row[]>(`/user_settings?user_id=eq.${claim.user_id}&select=gemini_api_key`);
     const key=setting?.gemini_api_key;
     if(!prompt){ await finish('rejected',{reason:'invalid_input'});return 0; }
@@ -126,7 +127,11 @@ async function synthesisTick(): Promise<number> {
     if(!response.ok)throw Error('Síntese HTTP '+response.status);
     const json=await response.json();
     inputTokens=json.usageMetadata?.promptTokenCount??null;
-    outputTokens=json.usageMetadata?.candidatesTokenCount??null;
+    // O teto conservador usa também os tokens de raciocínio cobrados.
+    const usage=json.usageMetadata;
+    const billedTotal=usage?.totalTokenCount;
+    outputTokens=typeof billedTotal==='number' && typeof inputTokens==='number' && billedTotal>=inputTokens ? billedTotal-inputTokens : null;
+    // Sem medição completa, finish mantém a reserva conservadora do banco.
     await logUsage({userId:claim.user_id,provider:'gemini',product:'text',model,tokens_input:inputTokens??undefined,tokens_output:outputTokens??undefined,metadata:{fn:'library-scan',action:'conceptual_synthesis',run_id:claim.run_id}});
     const text=json.candidates?.[0]?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('')??'';
     if(json.candidates?.[0]?.finishReason==='MAX_TOKENS') { await finish('rejected',{reason:'max_tokens'}); return 0; }
