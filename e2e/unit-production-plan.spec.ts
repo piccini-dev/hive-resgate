@@ -471,3 +471,13 @@ test('cliente conserva legado e não aprova intenção relacional incompleta',()
   expect(check([item({intent_scope:'recorte',acj_primary:'ACJ-02',acj_secondary:'ACJ-02',acj_rationale:'Hipótese'})])).not.toEqual([]);
   expect(check([item({intent_scope:'recorte',acj_primary:'ACJ-02',acj_secondary:null,acj_rationale:'Relatos espontâneos'})])).toEqual([]);
 });
+
+test('acervo da campanha aceita trecho, descoberta direta e base independente, sem repetir a fonte',()=>{
+  const direct=item({content_id:'',library_chunk_id:'trecho',discovery_ids:[],intent_scope:'recorte',acj_primary:'ACJ-01',acj_rationale:'Identificação na cena'});
+  const run=(items:ProductionItem[],catalog:Content[]=[])=>productionProblems(items,catalog,caps,['M03'],['sistemica'],new Map());
+  expect(run([direct,{...direct,approach:'Outro contexto',library_chunk_id:'outro',discovery_ids:['descoberta']}])).toEqual([]);
+  expect(run([direct,{...direct,approach:'Outro título'}])).toHaveLength(1);
+  expect(run([{...direct,library_chunk_id:undefined}])).not.toEqual([]);
+  expect(run([{...direct,acj_primary:undefined}])).not.toEqual([]);
+  expect(run([{...direct,library_chunk_id:undefined,content_id:'base'}],bases)).toEqual([]);
+});

@@ -1,6 +1,6 @@
 import { stockPages } from '@/lib/discoveryApi';
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -23,7 +23,7 @@ import { ReviewStep } from './ReviewStep';
 import { PublicationDestinations } from './PublicationDestinations';
 import type { BeeEditorial, Campaign, CampaignCycle, Content, DiscoveryAvailability, DiscoveryKind, FormatCapability, Idea, KnowledgeDiscovery, SocialAccount, UserPost } from '@/types';
 
-// stock = fluxo do estoque vivo (campanhas do acervo): a Hive escolhe mães e material.
+// stock = fluxo do estoque vivo (campanhas do acervo): a Hive pode selecionar fontes independentes.
 type Props = { campaign: Campaign; cycle: CampaignCycle; ideas: Idea[]; editorials: BeeEditorial[]; accounts: SocialAccount[]; onCycleChange: (c: CampaignCycle) => void; stock?: boolean };
 type Material = Pick<KnowledgeDiscovery, 'id' | 'title' | 'kind' | 'content_id'>;
 const selectClass = 'w-full rounded-md border border-input bg-background p-2 text-sm';
@@ -158,7 +158,7 @@ export function ProductionHub(props: Props) {
   // A abordagem sugerida acompanha o material; a que o produtor escreveu fica.
   const setMaterialOf=(i:number,content_id:string,discovery_ids:string[])=>{
     const it=proposal!.items[i],suggested=!it.approach.trim()||(it.discovery_ids??[]).some(id=>titleOf(it.content_id,id)===it.approach);
-    patch(i,{content_id,discovery_ids,...(suggested?{approach:titleOf(content_id,discovery_ids[0])}:{})});
+    patch(i,{library_chunk_id:undefined,source_title:undefined,source_preview:undefined,content_id,discovery_ids,...(suggested?{approach:titleOf(content_id,discovery_ids[0])}:{})});
   };
   const add=()=>{
     const cap=caps.find(c=>c.format==='carousel'&&c.platform==='instagram')??caps.find(c=>c.format==='image');
@@ -172,7 +172,7 @@ export function ProductionHub(props: Props) {
       editorial_slug:(editorials.find(e=>e.slug===c.editorial_slug)??editorials[0])?.slug??'',discovery_ids:first?[first]:[]}]);
   };
   const toggleMaterial=(i:number,id:string)=>{const ids=proposal!.items[i].discovery_ids??[];setMaterialOf(i,proposal!.items[i].content_id,ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]);};
-  const noStock=stock&&!withMaterial.length;
+
   const today=todayISO(),week=cycle.start_date<=today&&today<=cycle.end_date?'desta semana':`da semana de ${formatRange(cycle.start_date,cycle.end_date)}`;
   const created=pieces.some(p=>p.status!=='archived'&&!p.metadata?.delivery_of);
   return <div className="space-y-5" data-testid="production-plan">
@@ -182,11 +182,7 @@ export function ProductionHub(props: Props) {
         ?'A Hive escolhe no seu acervo o que combina com a semana e entrega os posts prontos, com texto e imagem, para você aprovar.'
         :`Você tem ${bases.length} bases validadas. A Hive conecta esse conhecimento às necessidades da campanha e propõe peças com contribuições distintas. As contas serão escolhidas depois da aprovação dos posts.`}</p>
     </div>
-    {noStock&&<div role="status" className="space-y-1 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm" data-testid="stock-warning">
-      <p className="font-semibold">Seus conteúdos-mãe estão sem material novo.</p>
-      <p className="text-muted-foreground">Valide os conteúdos-mãe propostos pela Hive ou aguarde a leitura da Biblioteca para ter material novo.</p>
-      <Link className="inline-block font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" to="/conteudos-mae">Ver conteúdos-mãe</Link>
-    </div>}
+
     {!stock&&<details className="rounded-xl border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold">Ver as {bases.length} bases disponíveis</summary>
       <ul className="mt-3 space-y-2 text-sm">{bases.map(b=><li key={b.id}><b>{b.title}</b><p className="text-muted-foreground">{b.body.frase}</p></li>)}</ul>
     </details>}
@@ -200,14 +196,14 @@ export function ProductionHub(props: Props) {
       {created&&<p className="text-sm">Esta semana já tem posts criados{pending.length?`: ${pending.length} ainda sem aprovação`:''}.</p>}
       <div className="flex flex-wrap gap-2">
         {created&&<Button variant="accent" size="lg" disabled={busy} onClick={()=>setView(cycle.plan?.production?'review':'legacy')}>{pending.length===1?'Revisar 1 post para aprovar':pending.length?`Revisar os ${pending.length} posts para aprovar`:`Ver os posts ${week}`}<ArrowRight className="h-4 w-4"/></Button>}
-        <Button variant={created?'outline':'accent'} size="lg" disabled={busy||noStock} onClick={()=>void createNow()} data-testid="create-now">{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{created?'Criar novos posts':`Criar os posts ${week}`}</Button>
-        <Button variant="ghost" size="lg" disabled={busy||noStock} onClick={()=>void recommend()}>Ver a proposta antes de criar</Button>
+        <Button variant={created?'outline':'accent'} size="lg" disabled={busy} onClick={()=>void createNow()} data-testid="create-now">{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{created?'Criar novos posts':`Criar os posts ${week}`}</Button>
+        <Button variant="ghost" size="lg" disabled={busy} onClick={()=>void recommend()}>Ver a proposta antes de criar</Button>
       </div>
       {busy&&<p role="status" className="text-sm text-muted-foreground">A Hive está escolhendo o que criar a partir do seu acervo. Leva cerca de um minuto.</p>}
     </div>
-    :<div className="flex flex-wrap gap-2"><Button variant="accent" disabled={busy||!bases.length||noStock} onClick={()=>void recommend()}>{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{proposal?'Pedir outra proposta à Hive':'Propor produção com a Hive'}</Button>
+    :<div className="flex flex-wrap gap-2"><Button variant="accent" disabled={busy||(!stock&&!bases.length)} onClick={()=>void recommend()}>{busy?<Loader2 className="h-4 w-4 animate-spin"/>:<Sparkles className="h-4 w-4"/>}{proposal?'Pedir outra proposta à Hive':'Propor produção com a Hive'}</Button>
       {stock?<Button variant="ghost" disabled={busy} onClick={()=>setProposal(null)}>Descartar proposta e voltar</Button>
-        :<Button variant="outline" disabled={busy||!bases.length||!families.length||noStock} onClick={add}><Plus className="h-4 w-4"/>Eu já sei o que quero criar</Button>}</div>}
+        :<Button variant="outline" disabled={busy||!bases.length||!families.length} onClick={add}><Plus className="h-4 w-4"/>Eu já sei o que quero criar</Button>}</div>}
     {proposal&&<>
       {proposal.summary&&<div className="rounded-xl border border-accent/30 bg-accent/5 p-4 text-sm" data-testid="production-rationale"><b>Leitura da Hive</b><p className="mt-1">{proposal.summary}</p></div>}
       <p className="text-sm font-semibold">{proposal.items.length} peças propostas · ajuste ou remova antes de produzir</p>
@@ -217,22 +213,22 @@ export function ProductionHub(props: Props) {
         <div className="flex items-center justify-between gap-3"><b className="text-sm">Peça {i+1}</b><Button aria-label={`Remover peça ${i+1}`} variant="ghost" size="sm" disabled={busy} onClick={()=>{setSwapping(null);update(proposal.items.filter((_,n)=>n!==i));}}><Trash2 className="h-4 w-4"/></Button></div>
         {stock?<div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-sm" data-testid="production-item-stock">
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0"><p className="text-xs text-muted-foreground">Conteúdo-mãe</p><p className="font-semibold">{bases.find(b=>b.id===item.content_id)?.title??'Conteúdo-mãe indisponível'}</p></div>
+            <div className="min-w-0"><p className="text-xs text-muted-foreground">{item.library_chunk_id?'Biblioteca':'Conteúdo-mãe'}</p><p className="font-semibold">{item.source_title??bases.find(b=>b.id===item.content_id)?.title??'Conteúdo-mãe indisponível'}</p></div>
             <Button variant="outline" size="sm" disabled={busy} aria-expanded={swapping===i} aria-controls={`swap-${i}`} onClick={()=>setSwapping(swapping===i?null:i)}>{swapping===i?'Fechar':'Trocar'}</Button>
           </div>
           <div><p className="text-xs text-muted-foreground">Material novo desta peça</p>
-            {ids.length?<ul className="mt-1 list-disc space-y-0.5 pl-5">{ids.map(id=>{const d=mine.find(m=>m.id===id);return <li key={id}>{d?materialLabel(d):'Material que não está mais livre'}</li>;})}</ul>
-              :<p className="mt-1 text-destructive">Nenhum material escolhido.</p>}
+            {item.library_chunk_id?<p>{item.source_preview}</p>:ids.length?<ul className="mt-1 list-disc space-y-0.5 pl-5">{ids.map(id=>{const d=mine.find(m=>m.id===id);return <li key={id}>{d?materialLabel(d):'Material que não está mais livre'}</li>;})}</ul>
+              :<p>Recorte direto do conteúdo-mãe.</p>}
           </div>
           {swapping===i&&<div id={`swap-${i}`} className="space-y-3 border-t pt-3">
-            <label className="block space-y-1 text-xs">Escolha outro conteúdo-mãe<select className={selectClass} disabled={busy} value={item.content_id} onChange={e=>{const first=firstFree(e.target.value,i);setMaterialOf(i,e.target.value,first?[first]:[]);}}>
-              {bases.filter(b=>material.get(b.id)?.length||b.id===item.content_id).map(b=><option key={b.id} value={b.id}>{b.title} · {material.get(b.id)?.length??0} materiais</option>)}</select></label>
-            <fieldset className="space-y-1.5"><legend className="text-xs">Material (escolha 1 ou 2)</legend>
+            <label className="block space-y-1 text-xs">Escolha outro conteúdo-mãe<select className={selectClass} disabled={busy} value={item.content_id} onChange={e=>{if(!e.target.value)return;const first=firstFree(e.target.value,i);setMaterialOf(i,e.target.value,first?[first]:[]);}}>
+              {item.library_chunk_id&&<option value="">Manter fonte da Biblioteca</option>}{bases.map(b=><option key={b.id} value={b.id}>{b.title} · {material.get(b.id)?.length??0} materiais</option>)}</select></label>
+            <fieldset className="space-y-1.5"><legend className="text-xs">Material (opcional, até 2)</legend>
               {mine.length?mine.map(d=>{const on=ids.includes(d.id),blocked=!on&&(ids.length>=2||taken.has(d.id));
                 return <label key={d.id} className={`flex items-start gap-2 rounded-md p-1.5 text-sm ${blocked?'text-muted-foreground':''}`}>
                   <input type="checkbox" className="mt-1 h-4 w-4" disabled={busy||blocked} checked={on} onChange={()=>toggleMaterial(i,d.id)}/>
                   <span>{materialLabel(d)}{taken.has(d.id)&&!on?' · já está em outra peça':''}</span></label>;})
-                :<p className="text-sm text-muted-foreground">Este conteúdo-mãe não tem material livre. Escolha outro.</p>}
+                :<p className="text-sm text-muted-foreground">Você pode usar a fonte diretamente.</p>}
             </fieldset>
           </div>}
         </div>

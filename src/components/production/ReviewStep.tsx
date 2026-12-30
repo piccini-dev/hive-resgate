@@ -44,7 +44,7 @@ const RUN_ERRORS = new Map<string, string>();
 type View = { kind: 'overview' } | { kind: 'gallery' } | { kind: 'choose'; group: string } | { kind: 'edit'; pieceId: string } | { kind: 'approved'; pieceId: string };
 
 // Unidade revisável: a peça de validação OU um grupo de alternativas de um desdobramento.
-interface Unit { key: string; content: Content; pieces: UserPost[]; main: UserPost; approved: boolean }
+interface Unit { key: string; content: Pick<Content,'id'|'title'>; pieces: UserPost[]; main: UserPost; approved: boolean }
 
 const PlatformIcon = ({ p, className = 'h-4 w-4' }: { p: string; className?: string }) =>
   p === 'linkedin' ? <Linkedin className={`${className} text-[#0A66C2]`} /> : <Instagram className={`${className} text-[#E1306C]`} />;
@@ -150,11 +150,17 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cycle.id, runNonce, allowAutoProduction, productionBatchId]);
 
+  const sections = useMemo(() => {
+    const bases=(contents??[]).filter(c=>c.status==='validated').sort((a,b)=>a.position-b.position);
+    const direct=pieces.filter(p=>!p.content_id && p.plan_id && p.metadata?.production_flow==='base_v2' && p.status!=='archived')
+      .map(p=>({id:p.id,title:p.title||'Biblioteca'}));
+    return [...bases,...direct];
+  },[contents,pieces]);
+
   const units: Unit[] = useMemo(() => {
     const out: Unit[] = [];
-    const validated = (contents ?? []).filter((c) => c.status === 'validated').sort((a, b) => a.position - b.position);
-    for (const c of validated) {
-      const mine = pieces.filter((p) => p.content_id === c.id);
+    for (const c of sections) {
+      const mine = pieces.filter((p) => (p.content_id??p.id) === c.id);
       for (const v of mine.filter((p) => p.piece_role === 'validation' && p.status !== 'archived')) {
         out.push({ key: v.id, content: c, pieces: [v], main: v, approved: v.status === 'approved' || v.status === 'scheduled' || v.status === 'published' });
       }
@@ -171,7 +177,7 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
       }
     }
     return out;
-  }, [contents, pieces]);
+  }, [sections, pieces]);
 
   const stateOf=(p:UserPost)=>visualReviewState(p,pageUnits.filter(u=>u.post_id===p.id));
   const approvedCount = units.filter((u) => u.approved).length;
@@ -341,7 +347,7 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
             </div>
           </div>
         )}
-        {(contents ?? []).filter((c) => c.status === 'validated').sort((a, b) => a.position - b.position).map((c, n) => {
+        {sections.map((c, n) => {
           const us = units.filter((u) => u.content.id === c.id);
           if(productionBatchId&&!us.length)return null;
           return (
@@ -376,7 +382,7 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
                   );
                 })}
               </div>
-              {allowAutoProduction && !productionBatchId && !cycle.plan?.production && <PiecePlanPanel content={c} plans={plans.filter((pl) => pl.content_id === c.id)} pieces={pieces.filter((x) => x.content_id === c.id)}
+              {'body' in c && allowAutoProduction && !productionBatchId && !cycle.plan?.production && <PiecePlanPanel content={c} plans={plans.filter((pl) => pl.content_id === c.id)} pieces={pieces.filter((x) => x.content_id === c.id)}
                 accounts={accounts.filter((a) => (campaign.account_ids ?? []).includes(a.id) || !(campaign.account_ids ?? []).length)}
                 onChanged={async (produce) => { await load(); if (produce) { setChecked(false); setRunNonce((x) => x + 1); setView({ kind: 'overview' }); } }} />}
             </section>

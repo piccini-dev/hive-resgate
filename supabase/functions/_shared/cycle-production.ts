@@ -1,4 +1,4 @@
-// Campaign-wide recommendation only: no post/account/schedule is created here.
+import { findSources, shortlist } from './production-library.ts';
 import { cv02CycleDirections, CV02_DIRECTION_GUIDANCE } from './cv02-plan-context.ts';
 import { callGeminiJson, fetchRest } from './gemini.ts';
 import { loadBeeContext, renderBrain } from './bee-context.ts';
@@ -58,7 +58,8 @@ export async function motherStock(userId: string, profileId: string, cycleId: st
   }
   return { mothers, latest, material, taken };
 }
-export async function recommendCycleProduction(userId: string, cycleId: string, apiKey: string, opts: { stock?: boolean } = {}) {
+export async function recommendCycleProduction(userId: string, cycleId: string, apiKey: string, opts: { stock?: boolean; library?: boolean } = {}) {
+  const wide=!!(opts.stock && opts.library);
   const {cycle,campaign,ctx}=await cycleProductionContext(userId,cycleId);
   const scope = brandScope(ctx);
   const cv02Directions=await cv02CycleDirections(userId,campaign.id,cycle.id,campaign.account_ids??[],campaign.metadata?.cv===1);
@@ -81,7 +82,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   const all = new Map(originals.map(c => [c.id, c]));
   const versionOf = new Map<string, string>();
   for (const c of stock?.mothers ?? []) {
-    if (!stock!.material.get(c.id)?.length) continue;
+    if (!wide && !stock!.material.get(c.id)?.length) continue;
     const v = stock!.latest.get(c.id)!;
     all.set(c.id, { id: c.id, title: c.title, editorial_slug: c.editorial_slug, strategic_function: c.strategic_function, body: v.body });
     versionOf.set(c.id, v.id);
@@ -107,23 +108,23 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   const material = (id: string) => {
     const existing=materialCache.get(id);
     if(existing)return existing;
-    const rows=(stock?.material.get(id)??[]).map((d)=>({...d,id:String(d.id),title:String(d.title??''),text:[d.summary,d.excerpt].filter(Boolean).join(' '),original:d}));
+    const rows=((stock?.material.get(id)??[]) as Row[]).map((d)=>({...d,id:String(d.id),title:String(d.title??''),text:[d.summary,d.excerpt].filter(Boolean).join(' '),original:d}));
     const ranked=rankEditorialCandidates(rows,signals,rows.length).map(r=>({...r.candidate.original,title:r.candidate.title}));
     const selected=distinctMaterial<Row & {title:string}>(ranked,6,stock?.taken.get(id)??[]);
     materialCache.set(id,selected);
     return selected;
   };
-  const ranking = opts.stock ? rankEditorialCandidates([...all.values()].filter(c=>material(c.id).length).map(c=>({
+  const ranking = opts.stock ? rankEditorialCandidates([...all.values()].filter(c=>wide || material(c.id).length).map(c=>({
     id:String(c.id),title:String(c.title??''),text:[c.body?.frase,c.body?.texto,c.editorial_slug,c.strategic_function].filter(Boolean).join(' '),
-    material:material(c.id).map(d=>[d.title,d.summary,d.excerpt].filter(Boolean).join(' ')),
+    material:wide ? [] : material(c.id).map(d=>[d.title,d.summary,d.excerpt].filter(Boolean).join(' ')),
     used:stock?.taken.get(c.id)?.length??0,original:c,
-  })),signals,15,3) : [];
+  })),signals,wide ? 24 : 15,3) : [];
   const bases = opts.stock ? ranking.map(r=>r.candidate.original) : [...all.values()];
-  if (opts.stock && !bases.some(c => material(c.id).length)) {
+  if (!wide && opts.stock && !bases.some(c => material(c.id).length)) {
     throw new ProductionValidationError('Seus conteúdos-mãe estão sem material novo. Valide os propostos pela Hive em Conteúdos-mãe ou aguarde a leitura da Biblioteca.');
   }
-  if (!bases.length) throw new Error('Valide ao menos uma base para propor os posts.');
-  const exhausted = stock ? stock.mothers.filter(c => !stock.material.get(c.id)?.length).length : 0;
+  if (!wide && !bases.length) throw new Error('Valide ao menos uma base para propor os posts.');
+  const exhausted = stock && !wide ? stock.mothers.filter(c => !stock.material.get(c.id)?.length).length : 0;
   const allHistory=await loadHistoricalPosts(userId,ctx.brand.id,{includeDeliveries:true});
   // Históricos encerrados sem incorporação continuam disponíveis para evitar repetição.
   const excluded=new Set((await historyPages<{id:string}>(`/campaigns?user_id=eq.${userId}&status=eq.ended&select=id&order=id.asc`)).map(c=>c.id));
@@ -135,6 +136,9 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   for(let i=0;i<planIds.length;i+=75)usedPlans.push(...await pages(`/content_piece_plans?user_id=eq.${userId}&id=in.(${planIds.slice(i,i+75).join(',')})&select=id,approach,editorial_slug,architecture&order=id.asc`));
   const alreadySaid=publishedByBase(said.map(p=>({content_id:p.content_id,platform:p.platform,format:p.format,created_at:p.published_at??p.created_at,plan_id:p.plan_id,metadata:p.metadata,text:balancedContribution(p.text,900)})),new Map(usedPlans.map(p=>[p.id,p.approach])),8);
   const previous=pertinentHistory(history,signals.map(s=>s.text).join(' '),{relevant:12,recent:8});
+  const direct = wide ? shortlist(await findSources(userId,ctx.profile.id,cycleId,apiKey,signals),signals,previous.map(p=>p.text)) : [];
+  const sources=new Map(direct.map(s=>[s.id,s]));
+  if(wide && !direct.length && !bases.length) throw new ProductionValidationError('Nenhuma fonte disponível neste perfil. Confira o acervo da marca.');
   const performancePlans=new Map(usedPlans.map(p=>[p.id,p]));
   const accounts:string[]=Array.isArray(campaign.account_ids)?campaign.account_ids:[];
   const measuredIds=history.filter(p=>p.status==='published'&&p.attributed_profile_id===ctx.profile.id&&p.account_id&&(!accounts.length||accounts.includes(p.account_id))).map(p=>p.id);
@@ -168,6 +172,7 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   const supported = caps.filter(c => ['image','carousel','story'].includes(c.format) && (!networks.length || networks.includes(c.platform)));
   const brain = await loadBeeContext({ editorial_slug: '', context_snapshot_id: ctx.snapshot_id }, userId);
   const sys = [
+    wide ? 'Você é a Hive. Escolha pela necessidade da campanha, semana, público e editoria. Trechos, descobertas e conteúdos-mãe têm igual valor. Use uma fonte por peça. Antes de escrever, descarte teses, cenas e conclusões já exploradas no histórico ou no lote, ainda que mudem as palavras ou a metáfora. Diga na abordagem qual situação humana concreta traz uma contribuição nova. Documentos de voz orientam a forma, não viram pauta. Não atribua material externo ao autor.' :
     'Você é a Hive em uma reunião de produção: proponha um conjunto coerente de POSTS a partir das bases já validadas, para os objetivos desta campanha e deste ciclo.',
     contextBlock(ctx), renderBrain(brain, '').slice(0,12000),
     'ESTA ETAPA É UMA PROPOSTA: nenhuma conta, data ou publicação. Plataformas e formatos são escolhidos agora; contas somente após aprovação das peças.',
@@ -193,22 +198,23 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     'Cada recorte deve trazer uma contribuição concreta e distinta dos demais recortes deste lote. Não trate um tema recorrente como repetição.',
     'O histórico global inclui também contribuições de outras bases e importações atribuíveis à marca; texto pode estar incompleto (não invente o que não está disponível). Compare na plataforma pretendida, não impeça adaptação intencional entre redes; evite repetição de argumento, percurso e conclusão, não temas recorrentes.',
     'Cada base traz "ja_publicado": o que o leitor JÁ recebeu dela. A partir de uma base, proponha só uma contribuição que esses posts NÃO entregaram (outra aplicação, consequência, objeção, público ou prática) e deixe isso explícito na abordagem. Se a base não permitir nada realmente novo, não a use e diga no summary que ela se esgotou e precisa ser aprofundada. O texto final de cada peça ainda passa pela conferência de repetição.',
-    ...(opts.stock ? ['Cada base traz "material": descobertas da Biblioteca que nenhuma peça usou ainda. Cada item usa 1 ou 2 "discovery_ids" do material da PRÓPRIA base, e nenhum outro item deste lote pode usar o mesmo id. A peça desenvolve esse material novo à luz da base. Base sem material não entra. Se o estoque não bastar para o ciclo, diga isso no summary.'] : []),
+    ...(wide ? ['Escolha o id de uma fonte de biblioteca OU de uma base. Copie esse id em content_id (identificador da opção apenas nesta resposta). Deixe discovery_ids vazio. Não reutilize um trecho.'] : opts.stock ? ['Cada base traz "material": descobertas da Biblioteca que nenhuma peça usou ainda. Cada item usa 1 ou 2 "discovery_ids" do material da PRÓPRIA base, e nenhum outro item deste lote pode usar o mesmo id. A peça desenvolve esse material novo à luz da base. Base sem material não entra. Se o estoque não bastar para o ciclo, diga isso no summary.'] : []),
     `JSON puro: {"summary":"recomendação do conjunto e seus limites, em até 4 frases","items":[{"content_id":"uuid da base","platform":"instagram|linkedin","format":"image|carousel|story","approach":"recorte e contribuição específica","purpose":"por que esta peça/formato/família agora","editorial_slug":"slug disponível","template_family":"M01|M02|M03|M05","architecture":"conceito|perspectiva|historia|experimento"${opts.stock ? ',"discovery_ids":["id do material da base"],"acj_primary":"ACJ-01|ACJ-02|ACJ-03|ACJ-04|ACJ-05","acj_secondary":null,"acj_rationale":"hipótese, movimento e sinal observável"' : ''}}]}`,
   ].join('\n\n');
   const usr = JSON.stringify({ campanha: { name: campaign.name, intent: campaign.intent, strategy: campaign.strategy, semanas:campaign.duration_weeks }, ciclo: { semana:cycle.idx, start: cycle.start_date, end: cycle.end_date, plan: cycle.plan, objetivo: weekObjective(campaign.strategy, cycle.idx) },
+    ...(wide ? {biblioteca:direct.map(s=>({id:s.id,documento:s.document_title,categoria:s.category,trecho:s.excerpt.slice(0,1200),ideia:s.headline,resumo:s.summary}))} : {}),
     bases: bases.map(c => ({ ...c, body: { frase:c.body?.frase, texto:String(c.body?.texto??'').slice(0,opts.stock?2500:6000) }, ja_publicado: alreadySaid.get(c.id) ?? [],
-      ...(opts.stock ? { material: material(c.id).map(d => ({ id: d.id, title: d.title, summary: d.summary, excerpt: d.excerpt, kind: d.kind })) } : {}) })),
+      ...(opts.stock && !wide ? { material: material(c.id).map(d => ({ id: d.id, title: d.title, summary: d.summary, excerpt: d.excerpt, kind: d.kind })) } : {}) })),
     desempenho_observado:performance, ...(cv02Directions.length?{orientacoes_cv02:cv02Directions}:{}), ...(opts.stock?{jornada_relacional:journeyContext}:{}), historico_relevante:previous, cobertura_historico:{posts:history.length,com_texto:history.filter(p=>p.text.trim()).length}, editorias: permittedEditorials, capacidades: supported, familias: families, receitas: variants.filter(v => families.includes(v.manifestacao_id)) });
   // Não use um segundo julgamento semântico sobre ideias curtas: com centenas
   // de posts anteriores ele recusava sistematicamente o planejamento (422).
   // A proteção de repetição substantiva CONTINUA na escrita de image/script:
   // checkProductionRepeat compara o texto completo antes de liberar cada peça.
   const choices = {
-    baseIds: bases.map(b => b.id),
+    baseIds: [...bases.map(b => b.id),...sources.keys()],
     formats: supported.map(c => ({platform:c.platform,format:c.format})),
     families, editorialSlugs: permittedEditorials.map(e => e.slug),
-    ...(opts.stock ? { material: new Map(bases.map(c => [c.id, material(c.id).map(d => d.id as string)])), requireAcj:true, enabledAcjs } : {}),
+    ...(wide ? {requireAcj:true,enabledAcjs} : opts.stock ? { material: new Map(bases.map(c => [c.id, material(c.id).map(d => d.id as string)])), requireAcj:true, enabledAcjs } : {}),
   };
   // Uma resposta com todos os itens fora das listas travava o produtor; a Hive tenta mais uma vez.
   let data: {summary?:string;items?:Row[]} = {}, items: ReturnType<typeof usableProductionProposals> = [];
@@ -219,6 +225,16 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     logUsage({userId,provider:'gemini',product:'text',model:r.model_used,tokens_input:r.usage.input,
       tokens_output:r.usage.output,metadata:{fn:'sequence-script',action:'recommend_cycle_plan',attempt}});
     data = r.data; items = usableProductionProposals(data.items, choices);
+    if(wide) {
+      const used=new Set<string>(), angles=new Set<string>();
+      items=items.filter(i=>{
+        const angle=i.approach.toLowerCase().replace(/\W+/g,' ');
+        if(angles.has(angle)||used.has(i.content_id))return false;
+        angles.add(angle);
+        if(sources.has(i.content_id))used.add(i.content_id);
+        return true;
+      });
+    }
   }
   if (!items.length) {
     throw new ProductionValidationError('A Hive não conseguiu propor peças válidas com os formatos e editorias disponíveis. Suas bases estão preservadas; revise a campanha e solicite uma nova proposta.');
@@ -228,5 +244,10 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     + ' Esta é uma proposta para sua revisão. A checagem de repetição acontece sobre o texto completo durante a produção de cada peça.'
     + (discarded ? ` ${discarded} opção(ões) repetida(s) ou indisponível(is) foi(ram) desconsiderada(s).` : '')
     + (exhausted ? ` ${exhausted} conteúdo(s)-mãe sem material novo ficou(aram) de fora.` : '');
+  if(wide) return {success:true,summary,items:items.map(i=>{
+    const s=sources.get(i.content_id);
+    return s ? {...i,content_id:'',library_chunk_id:s.id,source_title:s.document_title,source_preview:s.headline||s.excerpt.slice(0,260),
+      discovery_ids:s.discovery_id?[s.discovery_id]:[]} : {...i,version_id:versionOf.get(i.content_id)??null};
+  })};
   return { success:true, summary, items: opts.stock ? items.map(i => ({ ...i, version_id: versionOf.get(i.content_id) ?? null })) : items };
 }
