@@ -150,10 +150,10 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cycle.id, runNonce, allowAutoProduction, productionBatchId]);
 
-  const sections = useMemo(() => {
+  const sections = useMemo<Array<Content | {id:string;title:string;direct:true}>>(() => {
     const bases=(contents??[]).filter(c=>c.status==='validated').sort((a,b)=>a.position-b.position);
     const direct=pieces.filter(p=>!p.content_id && p.plan_id && p.metadata?.production_flow==='base_v2' && p.status!=='archived')
-      .map(p=>({id:p.id,title:p.title||'Biblioteca'}));
+      .map(p=>({id:p.id,title:p.title||'Biblioteca',direct:true as const}));
     return [...bases,...direct];
   },[contents,pieces]);
 
@@ -382,7 +382,7 @@ export function ReviewStep({ campaign, cycle, ideas, editorials, accounts, onCyc
                   );
                 })}
               </div>
-              {'body' in c && allowAutoProduction && !productionBatchId && !cycle.plan?.production && <PiecePlanPanel content={c} plans={plans.filter((pl) => pl.content_id === c.id)} pieces={pieces.filter((x) => x.content_id === c.id)}
+              {!('direct' in c) && allowAutoProduction && !productionBatchId && !cycle.plan?.production && <PiecePlanPanel content={c} plans={plans.filter((pl) => pl.content_id === c.id)} pieces={pieces.filter((x) => x.content_id === c.id)}
                 accounts={accounts.filter((a) => (campaign.account_ids ?? []).includes(a.id) || !(campaign.account_ids ?? []).length)}
                 onChanged={async (produce) => { await load(); if (produce) { setChecked(false); setRunNonce((x) => x + 1); setView({ kind: 'overview' }); } }} />}
             </section>
