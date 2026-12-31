@@ -1,7 +1,7 @@
 import { svcHeaders } from './gemini.ts';
 import { embedText } from './embed.ts';
-import { editorialTerms, rankEditorialCandidates, type EditorialSignal } from './editorial-intelligence.ts';
-import { contextualWindow, editorialSource, LIBRARY_CONTEXT_RADIUS, mergeLibraryRankings, type LibraryChunk, type LibrarySource } from './production-library-selection.ts';
+import type { EditorialSignal } from './editorial-intelligence.ts';
+import { contextualWindow, LIBRARY_CONTEXT_RADIUS, mergeLibraryRankings, librarySignalWeights, rankLibrarySources, type LibraryChunk, type LibrarySource } from './production-library-selection.ts';
 
 type Source=LibrarySource;
 type ContextualSource=Source & {window:ReturnType<typeof contextualWindow>};
@@ -17,7 +17,7 @@ async function library(user:string,profile:string,cycle:string,embedding:number[
 
 // Cada ranking nasce de uma perspectiva distinta, não de uma única média de
 // campanha, público e metodologia. Falha de embedding não vira sorteio silencioso.
-export async function findSources(user:string,profile:string,cycle:string,key:string,signals:EditorialSignal[],history:string[]) {
+export async function findSources(user:string,profile:string,cycle:string,key:string,signals:EditorialSignal[]) {
   const strategic=signals.slice(0,2).map(s=>s.text.slice(0,900)).join('\n');
   const other=signals.slice(2);
   const queries=[
@@ -26,30 +26,16 @@ export async function findSources(user:string,profile:string,cycle:string,key:st
     'Aplicações, consequências, práticas e relações pouco percebidas. '+strategic+' '+other.map(s=>s.text.slice(0,650)).join(' '),
     'Perguntas e ângulos editoriais diferentes que servem ao objetivo. '+strategic+' '+other.slice(-2).map(s=>s.text.slice(0,1600)).join(' '),
   ];
+  const weights=librarySignalWeights(signals);
   const results=await Promise.allSettled(queries.map(async text=>{
     const embedding=await embedText(key,text,'RETRIEVAL_QUERY',10000);
     const rows=await library(user,profile,cycle,embedding,null);
-    return shortlist(rows,signals,history);
+    return rankLibrarySources(rows,weights);
   }));
   const rankings=results.flatMap(r=>r.status==='fulfilled'?[r.value]:[]);
   if(rankings.length<2)throw new Error('Não foi possível investigar a Biblioteca por perspectivas suficientes. Tente novamente.');
   const sources=mergeLibraryRankings(rankings);
   return {sources:await contextualize(user,sources),perspectives:rankings.length};
-}
-
-function shortlist(rows:Source[],signals:EditorialSignal[],history:string[]) {
-  const recent=history.map(t=>new Set(editorialTerms(t))).filter(t=>t.size>=5);
-  const ranked=rankEditorialCandidates(rows.filter(editorialSource).map(s=>({id:s.discovery_id??s.id,title:s.headline??'',text:(s.summary??'')+' '+s.excerpt,s})),signals,rows.length,0);
-  const seen=new Set<string>();
-  return ranked.map(({candidate,relevance})=>{
-    const s=candidate.s, terms=editorialTerms(candidate.title+' '+candidate.text);
-    const repeated=terms.length>=6 && recent.some(t=>terms.filter(w=>t.has(w)).length/terms.length>.82);
-    return {s,terms,score:relevance+0.5*s.similarity-(repeated?0.5:0)};
-  }).sort((a,b)=>b.score-a.score||a.s.id.localeCompare(b.s.id)).flatMap(({s,terms})=>{
-    const fingerprint=[...terms].sort().join(' ');
-    if(!fingerprint||seen.has(s.id)||seen.has(fingerprint))return [];
-    seen.add(s.id);seen.add(fingerprint);return [s];
-  }).slice(0,48);
 }
 
 // A origem central já foi autorizada por production_library. Só buscamos
