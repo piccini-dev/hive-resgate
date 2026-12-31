@@ -8,6 +8,8 @@ export const MODEL_CHAIN = [
   'gemini-2.5-pro',
 ];
 
+export const EDITORIAL_MODELS = ['gemini-2.5-pro', 'gemini-3.5-flash'] as const;
+
 export function svcHeaders(): HeadersInit {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
   return { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' };
@@ -29,16 +31,20 @@ export function parseJsonLoose<T>(text: string): T {
 
 export async function callGeminiJson<T>(
   apiKey: string, sys: string, usr: string,
-  opts: { temperature?: number; maxOutputTokens?: number } = {},
+  opts: { temperature?: number; maxOutputTokens?: number; models?: readonly string[]; timeoutMs?: number; attemptsPerModel?: number; deadlineAt?: number } = {},
 ): Promise<GeminiResult<T>> {
   let lastErr = '';
-  for (const model of MODEL_CHAIN) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+  for (const model of opts.models ?? MODEL_CHAIN) {
+    for (let attempt = 0; attempt < (opts.attemptsPerModel ?? 2); attempt++) {
       try {
+        const remaining=opts.deadlineAt==null?Infinity:opts.deadlineAt-Date.now();
+        if(remaining<=0)throw new Error('Tempo de investigação esgotado.');
+        const timeout=Math.min(opts.timeoutMs??Infinity,remaining);
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
           {
             method: 'POST',
+            ...(Number.isFinite(timeout) ? {signal:AbortSignal.timeout(Math.max(1,timeout))} : {}),
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: sys }] },
@@ -57,13 +63,13 @@ export async function callGeminiJson<T>(
           break;
         }
         const json = await res.json();
-        const text = json.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? '').join('') ?? '';
+        const text = json.candidates?.[0]?.content?.parts?.filter((p: {thought?:boolean})=>!p.thought).map((p: { text?: string }) => p.text ?? '').join('') ?? '';
         if (!text || text.trim().length < 2) { lastErr = `[${model}] vazio`; continue; }
         try {
           return {
             data: parseJsonLoose<T>(text),
             model_used: model,
-            usage: { input: json.usageMetadata?.promptTokenCount, output: json.usageMetadata?.candidatesTokenCount },
+            usage: { input: json.usageMetadata?.promptTokenCount, output: opts.models && json.usageMetadata?.thoughtsTokenCount ? (json.usageMetadata?.candidatesTokenCount??0)+json.usageMetadata.thoughtsTokenCount : json.usageMetadata?.candidatesTokenCount },
           };
         } catch {
           lastErr = `[${model}] JSON inválido`;
