@@ -1,4 +1,4 @@
-import { contextualWindow, mergeLibraryRankings, type LibrarySource } from '../supabase/functions/_shared/production-library-selection';
+import { contextualWindow, mergeLibraryRankings, indexEditorialHistory, librarySignalWeights, rankLibrarySources, type LibrarySource } from '../supabase/functions/_shared/production-library-selection';
 import { expect,test } from '@playwright/test';
 import { canReviewProduction,destinationPieces,editorialPieces,pendingProduction,productionProblems,needsEditorialRebrief,isEmptyProductionShell,writeWithFreshMaterial,type ProductionItem } from '../src/lib/campaign/production-plan';
 import { appPublicAssetUrl } from '../src/lib/hive/publicAsset';
@@ -510,4 +510,20 @@ test('contexto conserva trecho central, ordem e isolamento de documento',()=>{
     {id:'far',document_id:'doc',chunk_index:2,content:'fora da janela'}, anchor,
   ];
   expect(contextualWindow(anchor,rows)).toEqual({antes:'primeiro\nsegundo',trecho:'trecho central',depois:'depois'});
+});
+
+test('índice de histórico cobre publicações antigas e reutiliza a leitura em várias fontes',()=>{
+  const posts=Array.from({length:700},(_,i)=>({id:'post'+i,text:'história de rotina decisão e trabalho '+i}));
+  posts.push({id:'antigo',text:'A autonomia responsável depende de limites claros e acordos de coordenação.'});
+  const retrieve=indexEditorialHistory(posts);
+  expect(retrieve('autonomia limites acordos coordenação',2,0)[0].id).toBe('antigo');
+  expect(retrieve('rotina decisão',2,1).some(p=>p.id==='post0')).toBeTruthy();
+  for(let i=0;i<24;i++)expect(retrieve('autonomia e coordenação',1)[0].id).toBe('antigo');
+});
+test('ranking semântico barato considera termos do público sem selecionar materiais de voz',()=>{
+  const a={...librarySource('a','d1'),excerpt:'liderança e autonomia',similarity:.8};
+  const b={...librarySource('b','d2'),excerpt:'tensão e responsabilidade',similarity:.8};
+  const voice={...librarySource('v','d3','brand-voice'),similarity:1};
+  const weights=librarySignalWeights([{text:'autonomia e liderança',weight:5}]);
+  expect(rankLibrarySources([a,b,voice],weights).map(s=>s.id)).toEqual(['a','b']);
 });
