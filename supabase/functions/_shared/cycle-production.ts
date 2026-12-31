@@ -1,3 +1,4 @@
+import { indexEditorialHistory } from './production-library-selection.ts';
 import { findSources } from './production-library.ts';
 import { cv02CycleDirections, CV02_DIRECTION_GUIDANCE } from './cv02-plan-context.ts';
 import { callGeminiJson, EDITORIAL_MODELS, fetchRest } from './gemini.ts';
@@ -101,8 +102,9 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
     {text:[campaign.name,campaign.intent].map(v=>typeof v==='string'?v:JSON.stringify(v??'')).join(' ').slice(0,4000),weight:4},
     {text:JSON.stringify(campaign.strategy??{}).slice(0,5000),weight:2},
     ...(acjCampaign ? [{text:JSON.stringify({need:acjCampaign.journey_needs,desired:acjCampaign.desired_state,priorities:acjCycle?.priorities}).slice(0,4000),weight:2}] : []),
-    {text:permittedEditorials.map(e=>[e.name,e.description].join(' ')).join(' ').slice(0,6000),weight:2},
     {text:contextBlock(ctx).slice(0,6000),weight:1},
+    {text:permittedEditorials.map(e=>[e.name,e.description].join(' ')).join(' ').slice(0,6000),weight:2},
+    ...(wide?[{text:[...(ctx.priorities?.length?ctx.priorities:ctx.audience?[ctx.audience]:[]),...ctx.secondary].map(a=>[a.name,a.definition,...(a.situations??[]),...(a.needs??[])].filter(Boolean).join(' ')).join(' | ').slice(0,3500),weight:4}]:[]),
   ];
   const materialCache = new Map<string, Array<Row & {title:string}>>();
   const material = (id: string) => {
@@ -138,15 +140,18 @@ export async function recommendCycleProduction(userId: string, cycleId: string, 
   // Encerrar campanha não apaga o que seu público já recebeu. A evidência de
   // desempenho conserva seu escopo anterior; a memória editorial não.
   const editorialHistory=wide?allHistory:history;
-  const previous=pertinentHistory(editorialHistory,signals.map(s=>s.text).join(' '),{relevant:12,recent:8});
-  const investigation=wide?await findSources(userId,ctx.profile.id,cycleId,apiKey,signals,
-    editorialHistory.filter(p=>!p.metadata?.delivery_of).map(p=>p.text)):null;
+  const historyIndex=wide?indexEditorialHistory(editorialHistory.filter(p=>!p.metadata?.delivery_of)):null;
+  const compactHistory=(p:{id:string;platform:string;text:string},max:number)=>({id:p.id,platform:p.platform,text:balancedContribution(p.text,max)});
+  const historyQuery=signals.map(s=>s.text).join(' ');
+  const previous=historyIndex?historyIndex(historyQuery,12,8).map(p=>compactHistory(p,2400)):
+    pertinentHistory(editorialHistory,historyQuery,{relevant:12,recent:8});
+  const investigation=wide?await findSources(userId,ctx.profile.id,cycleId,apiKey,signals):null;
   const direct=investigation?.sources??[];
   const sources=new Map(direct.map(s=>[s.id,s]));
   if(wide && !direct.length) throw new ProductionValidationError('A investigação não encontrou fontes editoriais disponíveis neste perfil. Confira a Biblioteca Viva; nenhuma base foi escolhida automaticamente.');
-  const historyBySource=new Map(direct.map(s=>[s.id,pertinentHistory(editorialHistory,
+  const historyBySource=new Map(direct.map(s=>[s.id,historyIndex!(
     [s.headline,s.summary,s.window.trecho,s.window.antes,s.window.depois].filter(Boolean).join(' '),
-    {relevant:2,recent:0}).map(p=>({...p,text:balancedContribution(p.text,900)}))]));
+    2).map(p=>compactHistory(p,900))]));
   const performancePlans=new Map(usedPlans.map(p=>[p.id,p]));
   const accounts:string[]=Array.isArray(campaign.account_ids)?campaign.account_ids:[];
   const measuredIds=history.filter(p=>p.status==='published'&&p.attributed_profile_id===ctx.profile.id&&p.account_id&&(!accounts.length||accounts.includes(p.account_id))).map(p=>p.id);
