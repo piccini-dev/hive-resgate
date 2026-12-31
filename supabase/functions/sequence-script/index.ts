@@ -219,7 +219,7 @@ Deno.serve(async (req: Request) => {
         `JSON puro: { "architecture": "<chave>", "units": [{ "function": "...", "layout": "cover|text|closing", "title": "...", "body": "...", "visual_direction": "..."${story ? ', "interaction": { "type": "pergunta|enquete|caixinha", "text": "..." } | null' : ''} }], "caption": "...", "notes": "<1 frase sobre a progressão>" }`,
       ].join('\n');
       const material = direct ? await sourceForWriting(userId,plan) : post.metadata?.production_flow === 'base_v2' ? await materialBlock(userId, plan?.discovery_ids) : '';
-      const usr = (retrying: boolean) => [direct ? material : content ? sourceOf(content, material, retrying) : `Legenda atual:\n${post.caption ?? ''}`, approachBrief(plan?.approach, plan?.purpose, retrying), content ? '' : material].filter(Boolean).join('\n\n');
+      const usr = (retrying: boolean) => [direct ? material : content ? sourceOf(content, material, retrying) : `Legenda atual:\n${post.caption ?? ''}`, approachBrief(plan?.approach, plan?.purpose, retrying), content || direct ? '' : material].filter(Boolean).join('\n\n');
       const generated=await withNovelContribution(async feedback=>{
       const { data, model_used, usage } = await callGeminiJson<{ architecture?: string; units?: Row[]; caption?: string; notes?: string }>(apiKey, sys, usr(rebrief||!!feedback)+(feedback?'\n\n'+feedback:''), { temperature: 0.55, maxOutputTokens: 5000 });
       logUsage({ userId, provider: 'gemini', product: 'text', model: model_used, tokens_input: usage.input, tokens_output: usage.output, metadata: { fn: 'sequence-script', action: 'script' } });
