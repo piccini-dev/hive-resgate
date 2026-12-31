@@ -8,6 +8,7 @@ export async function embedText(
   apiKey: string,
   text: string,
   taskType: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY' | 'SEMANTIC_SIMILARITY' = 'RETRIEVAL_DOCUMENT',
+  timeoutMs?: number,
 ): Promise<number[]> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${EMBED_MODEL}:embedContent?key=${apiKey}`;
   const body = {
@@ -17,6 +18,7 @@ export async function embedText(
   };
   const res = await fetch(url, {
     method: 'POST',
+    ...(timeoutMs ? {signal:AbortSignal.timeout(timeoutMs)} : {}),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
