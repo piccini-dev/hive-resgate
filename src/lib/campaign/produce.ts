@@ -69,16 +69,21 @@ export async function renderPiece(userId: string, piece: UserPost, opts: { seed?
 
 export interface UnfoldTask { content: Content; idea?: Idea; channel: IdeaChannel; validation?: UserPost; plan?: PiecePlan }
 
+type QueueTask = UnfoldTask | { content: undefined; plan: PiecePlan; channel: IdeaChannel };
+const needsBase = (task: QueueTask): task is UnfoldTask => !!task.content;
+
 // O que ainda falta produzir no ciclo (idempotente: retoma de onde parou). Fase 4: cada
 // desdobramento é um ITEM DE PLANO com ID próprio (conta + canal + formato + abordagem) — dois
 // carrosséis na mesma conta são legítimos; aprovar a imagem única não encerra os demais.
 //  - canal da ideia sem plano e sem peça de imagem → desdobramento padrão (imagem única);
 //  - plano "planejado" sem peça → produz (imagem: adaptação + visual; carrossel: roteiro).
 // retryBlocked: só a pedido da pessoa; sem ele, a peça barrada por repetição não entra na fila a cada visita.
-export function productionTodo(contents: Content[], ideas: Idea[], pieces: UserPost[], plans: PiecePlan[] = [], batchId?: string, retryBlocked = false): { validation: UserPost[]; unfold: UnfoldTask[]; sequences: UnfoldTask[] } {
+export function productionTodo(contents: Content[], ideas: Idea[], pieces: UserPost[], plans: PiecePlan[] = [], batchId?: string, retryBlocked = false): { validation: UserPost[]; unfold: QueueTask[]; sequences: QueueTask[] } {
   if (batchId) {
     const tasks = plans.filter(p => p.production_batch_id === batchId && p.status === 'planned' && (retryBlocked || !needsEditorialRebrief(p))).map(plan => {
       const content = contents.find(c => c.id === plan.content_id && c.status === 'validated');
+      if (!content && !plan.content_id && 'library_chunk_id' in plan && plan.library_chunk_id)
+        return {content:undefined,plan,channel:{platform:plan.platform} as IdeaChannel};
       if (!content) throw new Error('Base do plano indisponível. Atualize a produção.');
       return { content, plan, channel: { platform: plan.platform } as IdeaChannel };
     });
@@ -197,9 +202,9 @@ export async function produceCycle(
   };
   const tasks: Array<() => Promise<UserPost[]>> = [
     ...todo.validation.map((p) => async () => [await renderPiece(userId, p, { approve: true })]),
-    ...todo.unfold.filter(t => !batchId).map((t) => () => createUnfold(userId, cycle, { ...t, channel: fixChannel(t.channel) }, editorialName(t.content.editorial_slug))),
+    ...todo.unfold.filter(needsBase).filter(() => !batchId).map((t) => () => createUnfold(userId, cycle, { ...t, channel: fixChannel(t.channel) }, editorialName(t.content.editorial_slug))),
     // Sequências: só o ROTEIRO (o visual vem depois do roteiro aprovado pelo autor).
-    ...todo.sequences.filter(t => !batchId).map((t) => async () => {
+    ...todo.sequences.filter(needsBase).filter(() => !batchId).map((t) => async () => {
       const { createSequencePiece } = await import('@/lib/sequence/service');
       return [await createSequencePiece(cycle, { ...t.plan!, account_id: fixChannel(t.channel).account_id ?? t.plan!.account_id }, t.content)];
     }),

@@ -2,6 +2,7 @@ import type { Content, FormatCapability, PieceFormat, PiecePlan, UserPost, AcjId
 import { ACJ_IDS } from '@/types/acj';
 export type TemplateFamily = 'M01' | 'M02' | 'M03' | 'M05';
 export interface ProductionItem {
+  library_chunk_id?: string; source_title?: string; source_preview?: string;
   content_id: string; platform: 'instagram' | 'linkedin'; format: PieceFormat; approach: string; purpose: string;
   architecture: string | null; template_family: TemplateFamily; editorial_slug: string;
   discovery_ids: string[];
@@ -17,7 +18,11 @@ export function productionProblems(items: ProductionItem[], bases: Content[], ca
   const seen = new Set<string>(), usedMaterial = new Set<string>();
   items.forEach((p, i) => {
     const prefix = `Peça ${i + 1}: `;
-    if (!bases.some(c => c.id === p.content_id && c.status === 'validated')) errors.push(prefix + 'escolha uma base validada.');
+    if (p.library_chunk_id) {
+      if (p.content_id || !available || p.intent_scope!=='recorte' || p.discovery_ids.length>1 || usedMaterial.has(p.library_chunk_id))
+        errors.push(prefix+'confira a fonte da Biblioteca.');
+      usedMaterial.add(p.library_chunk_id);
+    } else if (!bases.some(c => c.id === p.content_id && c.status === 'validated')) errors.push(prefix + 'escolha uma base validada.');
     if (!caps.some(c => c.platform === p.platform && c.format === p.format) || p.format === 'reel') errors.push(prefix + 'formato ainda sem produção disponível.');
     if (!families.includes(p.template_family)) errors.push(prefix + 'família visual indisponível nesta marca.');
     if (!editorials.includes(p.editorial_slug)) errors.push(prefix + 'escolha uma editoria disponível.');
@@ -28,7 +33,7 @@ export function productionProblems(items: ProductionItem[], bases: Content[], ca
     seen.add(key);
     if (available) {
       const ids = p.discovery_ids ?? [], free = available.get(p.content_id) ?? [];
-      if (ids.length < 1 || ids.length > 2 || ids.some(id => !free.includes(id) || usedMaterial.has(id)) || new Set(ids).size !== ids.length) {
+      if ((!ids.length && p.intent_scope!=='recorte') || ids.length > 2 || ids.some(id => (!p.library_chunk_id&&!free.includes(id)) || usedMaterial.has(id)) || new Set(ids).size !== ids.length) {
         errors.push(prefix + 'escolha material ainda não usado deste conteúdo-mãe.');
       }
       ids.forEach(id => usedMaterial.add(id));
