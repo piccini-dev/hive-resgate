@@ -1,3 +1,4 @@
+import { contextualWindow, mergeLibraryRankings, type LibrarySource } from '../supabase/functions/_shared/production-library-selection';
 import { expect,test } from '@playwright/test';
 import { canReviewProduction,destinationPieces,editorialPieces,pendingProduction,productionProblems,needsEditorialRebrief,isEmptyProductionShell,writeWithFreshMaterial,type ProductionItem } from '../src/lib/campaign/production-plan';
 import { appPublicAssetUrl } from '../src/lib/hive/publicAsset';
@@ -480,4 +481,33 @@ test('acervo da campanha aceita trecho, descoberta direta e base independente, s
   expect(run([{...direct,library_chunk_id:undefined}])).not.toEqual([]);
   expect(run([{...direct,acj_primary:undefined}])).not.toEqual([]);
   expect(run([{...direct,library_chunk_id:undefined,content_id:'base'}],bases)).toEqual([]);
+});
+
+// Biblioteca como fonte primária; seleção de perspectivas e contexto não
+// alteram os identificadores autorizados de reserva/produção do PR #204.
+
+const librarySource=(id:string,document_id:string,category:string|null=null,discovery_id:string|null=null):LibrarySource=>({
+  id,document_id,document_title:document_id,category,excerpt:'Uma descoberta concreta e contextualizada.',discovery_id,headline:null,summary:null,similarity:.8,
+});
+test('investigação intercala perspectivas sem duplicar fonte e sem tomar voz como pauta',()=>{
+  const a=librarySource('a','d1'), b=librarySource('b','d1'), c=librarySource('c','d1'), x=librarySource('x','d2');
+  const voice=librarySource('voice','d3','brand-voice'), example=librarySource('example','d3','exemplos-posts');
+  expect(mergeLibraryRankings([[a,b,c],[a,x,voice,example]],3).map(s=>s.id)).toEqual(['a','b','x']);
+  expect(mergeLibraryRankings([[a,voice,example]],5)).toEqual([a]);
+});
+test('limite de diversidade relaxa quando há pouco acervo sem repetir uma descoberta',()=>{
+  const a=librarySource('a','d1',null,'k1'), b=librarySource('b','d1',null,'k1'), c=librarySource('c','d1');
+  const d=librarySource('d','d1'), e=librarySource('e','d1');
+  expect(mergeLibraryRankings([[a,b,c,d,e]],4).map(s=>s.id)).toEqual(['a','c','d','e']);
+});
+test('contexto conserva trecho central, ordem e isolamento de documento',()=>{
+  const anchor={id:'a',document_id:'doc',chunk_index:10,content:'trecho central'};
+  const rows=[
+    {id:'z',document_id:'outro',chunk_index:10,content:'não incluir'},
+    {id:'n',document_id:'doc',chunk_index:11,content:'depois'},
+    {id:'b',document_id:'doc',chunk_index:8,content:'primeiro'},
+    {id:'c',document_id:'doc',chunk_index:9,content:'segundo'},
+    {id:'far',document_id:'doc',chunk_index:2,content:'fora da janela'}, anchor,
+  ];
+  expect(contextualWindow(anchor,rows)).toEqual({antes:'primeiro\nsegundo',trecho:'trecho central',depois:'depois'});
 });
